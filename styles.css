@@ -162,7 +162,7 @@ input:focus-visible {
   overflow-y: hidden;
   scrollbar-color: var(--dim) transparent;
   scrollbar-width: thin;
-  touch-action: pan-x pan-y;
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -283,9 +283,6 @@ input:focus-visible {
 }
 
 .practice-row.is-history-open .practice-toggle {
-  position: sticky;
-  right: 0;
-  z-index: 2;
   width: max-content;
   min-width: max-content;
   min-height: 0;
@@ -293,8 +290,6 @@ input:focus-visible {
   gap: 0;
   justify-content: flex-end;
   padding: 0 0 0 8px;
-  background: var(--ink);
-  touch-action: pan-y;
 }
 
 .practice-row.is-history-open .practice-title {
@@ -402,7 +397,7 @@ input:focus-visible {
 
 .inline-stat > span {
   color: var(--muted);
-  font-size: 9.6px;
+  font-size: 6.72px;
   font-weight: 600;
   letter-spacing: 0.06em;
   line-height: 1;
@@ -419,7 +414,7 @@ input:focus-visible {
 .inline-stat strong {
   color: var(--paper);
   font-family: var(--sans);
-  font-size: 39px;
+  font-size: 27.3px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;

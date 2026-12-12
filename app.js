@@ -681,33 +681,17 @@ function onPointerDown(event) {
   if (!row) return;
   if (event.target.closest(".manage-controls, .history-toggle")) return;
   if (row.classList.contains("is-history-open")) {
-    if (event.target.closest(".practice-toggle")) {
-      activePointer = {
-        kind: "history-title",
-        element: row,
-        id: row.dataset.id,
-        startX: event.clientX,
-        startY: event.clientY,
-        startScrollLeft: row.scrollLeft,
-        deltaX: 0,
-        deltaY: 0,
-        moved: false,
-      };
-      return;
-    }
-    if (event.pointerType === "mouse") {
-      activePointer = {
-        kind: "history-scroll",
-        element: row,
-        id: row.dataset.id,
-        startX: event.clientX,
-        startY: event.clientY,
-        startScrollLeft: row.scrollLeft,
-        deltaX: 0,
-        deltaY: 0,
-        moved: false,
-      };
-    }
+    activePointer = {
+      kind: "history-scroll",
+      element: row,
+      id: row.dataset.id,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: row.scrollLeft,
+      deltaX: 0,
+      deltaY: 0,
+      moved: false,
+    };
     return;
   }
   if (event.target.closest(".inline-history") && !event.target.closest(".practice-toggle")) return;
@@ -734,25 +718,11 @@ function onPointerMove(event) {
   const deltaY = event.clientY - startY;
   activePointer.deltaX = deltaX;
   activePointer.deltaY = deltaY;
-  if (kind === "history-title") {
-    if (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
-      activePointer.moved = true;
-      element.classList.add("is-swiping");
-      const title = element.querySelector(".practice-title");
-      if (deltaX < 0) {
-        title.style.transform = `translateX(${Math.max(-56, deltaX)}px)`;
-      } else {
-        title.style.transform = "";
-        element.scrollLeft = startScrollLeft - deltaX;
-      }
-    }
-    return;
-  }
   if (kind === "history-scroll") {
     if (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
       activePointer.moved = true;
       element.classList.add("is-swiping");
-      element.scrollLeft = startScrollLeft - deltaX;
+      if (deltaX > 0) element.scrollLeft = startScrollLeft - deltaX;
     }
     return;
   }
@@ -769,19 +739,14 @@ function onPointerUp() {
   if (!activePointer) return;
   const { kind, element, id, maxRight, deltaX, deltaY, moved } = activePointer;
   activePointer = null;
-  if (kind === "history-title") {
-    element.classList.remove("is-swiping");
-    const title = element.querySelector(".practice-title");
-    title.style.transform = "";
-    if (moved) suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
-    if (moved && deltaX < -58 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2) {
-      commitCompletion(id);
-    }
-    return;
-  }
   if (kind === "history-scroll") {
     element.classList.remove("is-swiping");
-    if (moved) suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
+    if (moved) {
+      suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
+      if (deltaX < -58 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2) {
+        commitCompletion(id);
+      }
+    }
     return;
   }
   const target = kind === "date" ? elements.date : element.querySelector(".practice-title");
