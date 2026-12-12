@@ -37,6 +37,7 @@ let currentRange = "30";
 let activePointer = null;
 let suppressedSwipeClick = null;
 let toastTimeout = 0;
+const historyGlideFrames = new WeakMap();
 
 function localDateKey(date = new Date()) {
   const year = date.getFullYear();
@@ -606,8 +607,31 @@ function toggleInlineHistory(practiceId, restoreFocus = false) {
     row.scrollLeft = row.scrollWidth;
   }
   if (restoreFocus) {
-    elements.list.querySelector(`[data-id="${CSS.escape(practiceId)}"] .history-toggle`)?.focus();
+    elements.list
+      .querySelector(`[data-id="${CSS.escape(practiceId)}"] .history-toggle`)
+      ?.focus({ preventScroll: true });
   }
+}
+
+function glideHistory(row, velocity) {
+  let speed = Math.max(-1.8, Math.min(1.8, velocity));
+  if (Math.abs(speed) < 0.02) return;
+  let lastTime = performance.now();
+
+  const tick = (time) => {
+    const elapsed = Math.min(32, time - lastTime);
+    lastTime = time;
+    speed *= Math.exp(-elapsed / 360);
+    const maxScroll = row.scrollWidth - row.clientWidth;
+    row.scrollLeft = Math.max(0, Math.min(maxScroll, row.scrollLeft + speed * elapsed));
+    if (Math.abs(speed) > 0.02 && row.scrollLeft > 0 && row.scrollLeft < maxScroll) {
+      historyGlideFrames.set(row, requestAnimationFrame(tick));
+    } else {
+      historyGlideFrames.delete(row);
+    }
+  };
+
+  historyGlideFrames.set(row, requestAnimationFrame(tick));
 }
 
 function onActionClick(event) {
@@ -681,13 +705,19 @@ function onPointerDown(event) {
   if (!row) return;
   if (event.target.closest(".manage-controls, .history-toggle")) return;
   if (row.classList.contains("is-history-open")) {
+    const glideFrame = historyGlideFrames.get(row);
+    if (glideFrame) cancelAnimationFrame(glideFrame);
+    historyGlideFrames.delete(row);
     activePointer = {
       kind: "history-scroll",
       element: row,
       id: row.dataset.id,
       startX: event.clientX,
       startY: event.clientY,
+      lastX: event.clientX,
+      lastTime: event.timeStamp,
       startScrollLeft: row.scrollLeft,
+      velocityX: 0,
       deltaX: 0,
       deltaY: 0,
       moved: false,
@@ -719,6 +749,10 @@ function onPointerMove(event) {
   activePointer.deltaX = deltaX;
   activePointer.deltaY = deltaY;
   if (kind === "history-scroll") {
+    const elapsed = Math.max(1, event.timeStamp - activePointer.lastTime);
+    activePointer.velocityX = (event.clientX - activePointer.lastX) / elapsed;
+    activePointer.lastX = event.clientX;
+    activePointer.lastTime = event.timeStamp;
     if (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
       activePointer.moved = true;
       element.classList.add("is-swiping");
@@ -737,7 +771,7 @@ function onPointerMove(event) {
 
 function onPointerUp() {
   if (!activePointer) return;
-  const { kind, element, id, maxRight, deltaX, deltaY, moved } = activePointer;
+  const { kind, element, id, maxRight, deltaX, deltaY, moved, velocityX } = activePointer;
   activePointer = null;
   if (kind === "history-scroll") {
     element.classList.remove("is-swiping");
@@ -745,6 +779,8 @@ function onPointerUp() {
       suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
       if (deltaX < -58 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2) {
         commitCompletion(id);
+      } else if (deltaX > 0) {
+        glideHistory(element, -velocityX);
       }
     }
     return;
