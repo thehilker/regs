@@ -252,7 +252,7 @@ input:focus-visible {
 .practice-row.is-history-open .practice-title {
   width: 100%;
   flex: 1;
-  font-size: clamp(32px, 7vw, 74px);
+  font-size: clamp(22px, 3.8vw, 52px);
   text-align: right;
 }
 
@@ -261,12 +261,14 @@ input:focus-visible {
 }
 
 .practice-row.is-history-open .practice-main {
+  display: block;
   min-height: 0;
-  padding: 12px 0 0;
+  padding: 8px 0 0;
 }
 
 .practice-row.is-history-open .practice-toggle {
   min-height: 0;
+  gap: 0;
   justify-content: flex-end;
   padding: 0;
 }
@@ -298,10 +300,9 @@ input:focus-visible {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
-  gap: 10px 12px;
-  padding: 4px 0 14px;
+  gap: clamp(6px, 1vw, 12px);
 }
 
 .week-strip {
@@ -350,10 +351,10 @@ input:focus-visible {
 }
 
 .inline-stats {
-  display: grid;
-  grid-template-columns: repeat(4, max-content);
-  justify-content: end;
-  gap: 4px clamp(8px, 1.5vw, 18px);
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: clamp(7px, 1.4vw, 16px);
 }
 
 .inline-stat {
@@ -378,11 +379,15 @@ input:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.short-stat-label {
+  display: none;
+}
+
 .inline-history-actions {
-  grid-column: 1 / -1;
   display: flex;
   justify-content: flex-end;
   gap: 16px;
+  padding: 0 0 12px;
 }
 
 .history-detail-button {
@@ -798,6 +803,47 @@ input:focus-visible {
   }
 }
 
+@media (max-width: 760px) {
+  .practice-row.is-history-open .practice-title {
+    font-size: clamp(15px, 4vw, 36px);
+  }
+
+  .inline-history {
+    gap: clamp(4px, 1vw, 8px);
+  }
+
+  .week-strip {
+    gap: clamp(0px, 0.3vw, 2px);
+  }
+
+  .day-square {
+    width: clamp(14px, 3vw, 22px);
+    height: clamp(14px, 3vw, 22px);
+    font-size: 7px;
+  }
+
+  .inline-stats {
+    gap: clamp(3px, 0.7vw, 7px);
+  }
+
+  .full-stat-label {
+    display: none;
+  }
+
+  .short-stat-label {
+    display: inline;
+  }
+
+  .inline-stat > span {
+    font-size: 7px;
+    letter-spacing: 0.02em;
+  }
+
+  .inline-stat strong {
+    font-size: 11px;
+  }
+}
+
 @media (max-width: 520px) {
   .app-shell {
     width: calc(100% - 32px);
@@ -826,41 +872,42 @@ input:focus-visible {
   }
 
   .practice-row.is-history-open .practice-title {
-    font-size: clamp(30px, 8.5vw, 46px);
+    font-size: clamp(15px, 4.7vw, 26px);
   }
 
   .inline-history {
-    gap: 8px 7px;
+    gap: 4px;
   }
 
   .week-strip {
-    gap: 2px;
+    gap: 1px;
   }
 
   .day-square {
-    width: clamp(18px, 5.7vw, 24px);
-    height: clamp(18px, 5.7vw, 24px);
-    font-size: 8px;
+    width: clamp(14px, 4.7vw, 19px);
+    height: clamp(14px, 4.7vw, 19px);
+    font-size: 7px;
   }
 
   .inline-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 3px 6px;
+    gap: clamp(3px, 0.7vw, 6px);
   }
 
   .inline-stat {
-    display: grid;
-    min-width: 0;
-    justify-items: end;
-    gap: 0;
-    white-space: normal;
+    gap: 2px;
+  }
+
+  .full-stat-label {
+    display: none;
+  }
+
+  .short-stat-label {
+    display: inline;
   }
 
   .inline-stat > span {
-    max-width: 100%;
     font-size: 7px;
     letter-spacing: 0.02em;
-    text-align: right;
   }
 
   .inline-stat strong {

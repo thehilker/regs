@@ -225,19 +225,25 @@ function renderInlineStats(practice) {
   const summary = document.createElement("div");
   summary.className = "inline-stats";
 
-  for (const [label, value] of [
-    ["TOTAL DAYS", stats.total],
-    ["OF DAYS", `${stats.percentage}%`],
-    ["CURRENT STREAK", stats.current],
-    ["LONGEST STREAK", stats.longest],
+  for (const [label, shortLabel, value] of [
+    ["TOTAL DAYS", "D", stats.total],
+    ["OF DAYS", "%", `${stats.percentage}%`],
+    ["CURRENT STREAK", "C", stats.current],
+    ["LONGEST STREAK", "L", stats.longest],
   ]) {
     const metric = document.createElement("span");
     metric.className = "inline-stat";
+    metric.setAttribute("aria-label", `${label}: ${value}`);
+    metric.title = `${label}: ${value}`;
     const name = document.createElement("span");
+    name.className = "full-stat-label";
     name.textContent = label;
+    const shortName = document.createElement("span");
+    shortName.className = "short-stat-label";
+    shortName.textContent = shortLabel;
     const count = document.createElement("strong");
     count.textContent = String(value);
-    metric.append(name, count);
+    metric.append(name, shortName, count);
     summary.append(metric);
   }
 
@@ -337,16 +343,21 @@ function renderList() {
     historyButton.setAttribute("aria-expanded", String(historyExpanded));
     historyButton.setAttribute("aria-controls", `history-${practice.id}`);
     actions.append(historyButton);
-    main.append(toggle, actions);
-
     const history = document.createElement("div");
     history.className = "inline-history";
     history.id = `history-${practice.id}`;
     history.hidden = !historyExpanded;
     if (historyExpanded) {
-      history.append(renderWeekStrip(practice), renderInlineStats(practice));
-      const historyActions = document.createElement("div");
-      historyActions.className = "inline-history-actions";
+      history.append(renderWeekStrip(practice), renderInlineStats(practice), toggle);
+    } else {
+      main.append(toggle);
+    }
+    main.append(history, actions);
+
+    const historyActions = document.createElement("div");
+    historyActions.className = "inline-history-actions";
+    historyActions.hidden = !historyExpanded;
+    if (historyExpanded) {
       const detailButton = document.createElement("button");
       detailButton.type = "button";
       detailButton.className = "history-detail-button";
@@ -360,7 +371,6 @@ function renderList() {
       closeButton.textContent = "Close";
       closeButton.setAttribute("aria-label", `Hide ${practice.title} history`);
       historyActions.append(detailButton, closeButton);
-      history.append(historyActions);
     }
 
     const management = document.createElement("div");
@@ -376,7 +386,7 @@ function renderList() {
       actionButton("delete", `Delete ${practice.title}`, svgIcon("trash"), "delete-button"),
     );
 
-    item.append(main, history, management);
+    item.append(main, historyActions, management);
     elements.list.append(item);
   }
 }
@@ -694,7 +704,7 @@ function onPointerMove(event) {
     activePointer.moved = true;
     element.classList.add("is-swiping");
     const target = kind === "date" ? elements.date : element.querySelector(".practice-title");
-    const maxRight = kind === "date" ? 56 : Math.max(0, element.clientWidth - target.offsetWidth - 8);
+    const maxRight = kind === "date" ? 56 : Math.max(0, element.clientWidth - target.offsetWidth - target.offsetLeft);
     target.style.transform = `translateX(${Math.max(-56, Math.min(maxRight, deltaX))}px)`;
   }
 }
@@ -723,7 +733,7 @@ function onPointerUp() {
     return;
   }
 
-  const maxRight = Math.max(0, element.clientWidth - target.offsetLeft - target.offsetWidth - 8);
+  const maxRight = Math.max(0, element.clientWidth - target.offsetLeft - target.offsetWidth);
   element.classList.remove("is-swiping");
   target.style.transform = `translateX(${maxRight}px)`;
   window.setTimeout(() => {
