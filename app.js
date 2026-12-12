@@ -31,6 +31,7 @@ let state = loadState();
 let todayKey = localDateKey();
 let viewedDateKey = todayKey;
 let manageMode = false;
+let expandedHistoryId = null;
 let currentPracticeId = null;
 let currentRange = "30";
 let activePointer = null;
@@ -131,6 +132,65 @@ function isComplete(practice, day = viewedDateKey) {
   return (state.completions[practice.id] ?? []).includes(day);
 }
 
+function getStreakCounts(practice) {
+  const completedDays = new Set(
+    (state.completions[practice.id] ?? []).filter((day) => day <= viewedDateKey),
+  );
+  const sortedDays = [...completedDays].sort();
+  let longest = 0;
+  let run = 0;
+  let previousDay = null;
+
+  for (const day of sortedDays) {
+    run = previousDay && calendarDaysBetween(previousDay, day) === 1 ? run + 1 : 1;
+    longest = Math.max(longest, run);
+    previousDay = day;
+  }
+
+  const cursor = new Date(`${viewedDateKey}T12:00:00`);
+  if (!completedDays.has(viewedDateKey)) cursor.setDate(cursor.getDate() - 1);
+  let current = 0;
+  while (completedDays.has(localDateKey(cursor))) {
+    current += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  return { current, longest };
+}
+
+function renderWeekStrip(practice) {
+  const strip = document.createElement("div");
+  strip.className = "week-strip";
+  strip.setAttribute("role", "group");
+  strip.setAttribute("aria-label", `${practice.title} this week`);
+
+  const weekStart = new Date(`${viewedDateKey}T12:00:00`);
+  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+
+  for (let offset = 0; offset < 7; offset += 1) {
+    const date = new Date(weekStart);
+    date.setDate(weekStart.getDate() + offset);
+    const day = localDateKey(date);
+    const weekday = new Intl.DateTimeFormat(undefined, { weekday: "narrow" }).format(date);
+    const done = day <= viewedDateKey && isComplete(practice, day);
+    const cell = document.createElement("span");
+    const square = document.createElement("span");
+    cell.className = "weekday-cell";
+    square.className = `day-square${done ? " is-done" : ""}${day > viewedDateKey ? " is-upcoming" : ""}`;
+    square.textContent = weekday;
+    square.setAttribute(
+      "aria-label",
+      `${new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" }).format(date)}: ${
+        done ? "done" : day > viewedDateKey ? "upcoming" : "not done"
+      }`,
+    );
+    cell.append(square);
+    strip.append(cell);
+  }
+
+  return strip;
+}
+
 function updateDate() {
   const date = new Date(`${viewedDateKey}T12:00:00`);
   elements.date.textContent = new Intl.DateTimeFormat(undefined, {
@@ -186,8 +246,9 @@ function renderList() {
 
   for (const [index, practice] of practices.entries()) {
     const completed = isComplete(practice);
+    const historyExpanded = expandedHistoryId === practice.id;
     const item = document.createElement("li");
-    item.className = `practice-row${completed ? " is-complete" : ""}`;
+    item.className = `practice-row${completed ? " is-complete" : ""}${historyExpanded ? " is-history-open" : ""}`;
     item.dataset.id = practice.id;
 
     const main = document.createElement("div");
@@ -213,10 +274,49 @@ function renderList() {
     mark.setAttribute("aria-hidden", "true");
     toggle.append(title, mark);
 
+    const streaks = document.createElement("div");
+    streaks.className = "inline-streaks";
+    streaks.hidden = !historyExpanded;
+    if (historyExpanded) {
+      const { current, longest } = getStreakCounts(practice);
+      for (const [label, value] of [["CURRENT", current], ["LONGEST", longest]]) {
+        const metric = document.createElement("span");
+        metric.className = "streak-metric";
+        const name = document.createElement("span");
+        name.textContent = label;
+        const count = document.createElement("strong");
+        count.textContent = String(value);
+        metric.append(name, count);
+        streaks.append(metric);
+      }
+    }
+
     const actions = document.createElement("div");
     actions.className = "row-actions";
-    actions.append(actionButton("stats", `View ${practice.title} history`, svgIcon("chart")));
-    main.append(toggle, actions);
+    const historyButton = actionButton(
+      "history",
+      `${historyExpanded ? "Hide" : "Show"} ${practice.title} streaks`,
+      svgIcon("chart"),
+    );
+    historyButton.setAttribute("aria-expanded", String(historyExpanded));
+    historyButton.setAttribute("aria-controls", `history-${practice.id}`);
+    actions.append(historyButton);
+    main.append(toggle, streaks, actions);
+
+    const history = document.createElement("div");
+    history.className = "inline-history";
+    history.id = `history-${practice.id}`;
+    history.hidden = !historyExpanded;
+    if (historyExpanded) {
+      history.append(renderWeekStrip(practice));
+      const detailButton = document.createElement("button");
+      detailButton.type = "button";
+      detailButton.className = "history-detail-button";
+      detailButton.dataset.action = "stats-full";
+      detailButton.textContent = "Full history ↗";
+      detailButton.setAttribute("aria-label", `View full ${practice.title} history`);
+      history.append(detailButton);
+    }
 
     const management = document.createElement("div");
     management.className = "manage-controls";
@@ -231,7 +331,7 @@ function renderList() {
       actionButton("delete", `Delete ${practice.title}`, svgIcon("trash"), "delete-button"),
     );
 
-    item.append(main, management);
+    item.append(main, history, management);
     elements.list.append(item);
   }
 }
@@ -301,6 +401,7 @@ function deletePractice(practiceId) {
     `Delete "${practice.title}" and its completion history? This cannot be undone.`,
   );
   if (!confirmed) return;
+  if (expandedHistoryId === practiceId) expandedHistoryId = null;
   state.practices = state.practices.filter((item) => item.id !== practiceId);
   delete state.completions[practiceId];
   state.practices.forEach((item, order) => {
@@ -450,6 +551,11 @@ function showDailyView() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+function toggleInlineHistory(practiceId) {
+  expandedHistoryId = expandedHistoryId === practiceId ? null : practiceId;
+  renderList();
+}
+
 function onActionClick(event) {
   const target = event.target.closest("[data-action]");
   if (!target) return;
@@ -457,7 +563,7 @@ function onActionClick(event) {
   const suppressGeneratedClick =
     suppressedSwipeClick &&
     Date.now() < suppressedSwipeClick.expiresAt &&
-    clickedRow === suppressedSwipeClick.row;
+    clickedRow?.dataset.id === suppressedSwipeClick.practiceId;
   suppressedSwipeClick = null;
   if (suppressGeneratedClick) {
     event.preventDefault();
@@ -474,7 +580,11 @@ function onActionClick(event) {
     openDialog();
   } else if (action === "complete" && practiceId) {
     commitCompletion(practiceId);
+  } else if (action === "history" && practiceId) {
+    toggleInlineHistory(practiceId);
   } else if (action === "stats" && practiceId) {
+    openStatistics(practiceId);
+  } else if (action === "stats-full" && practiceId) {
     openStatistics(practiceId);
   } else if (action === "rename" && practiceId) {
     const practice = state.practices.find((item) => item.id === practiceId);
@@ -553,11 +663,11 @@ function onPointerUp() {
     moveViewedDate(deltaX < 0 ? -1 : 1);
     return;
   }
-  suppressedSwipeClick = { row: element, expiresAt: Date.now() + 250 };
+  suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
   element.classList.add(deltaX < 0 ? "swiped-left" : "swiped-right");
   window.setTimeout(() => element.classList.remove("swiped-left", "swiped-right"), 260);
   if (deltaX < 0) commitCompletion(id);
-  else openStatistics(id);
+  else toggleInlineHistory(id);
 }
 
 elements.shell.addEventListener("click", onActionClick);
