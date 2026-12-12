@@ -158,13 +158,17 @@ function getStreakCounts(practice) {
   return { current, longest };
 }
 
-function getPracticeStats(practice) {
+function getPracticeHistoryStartDate(practice, completedDays = state.completions[practice.id] ?? []) {
   const createdDate = localDateKey(new Date(practice.createdAt));
+  const firstCompletion = completedDays.filter((day) => day <= viewedDateKey).sort()[0];
+  return firstCompletion && firstCompletion < createdDate ? firstCompletion : createdDate;
+}
+
+function getPracticeStats(practice) {
   const completedDays = new Set(
     (state.completions[practice.id] ?? []).filter((day) => day <= viewedDateKey),
   );
-  const firstCompletion = [...completedDays].sort()[0];
-  const startDate = firstCompletion && firstCompletion < createdDate ? firstCompletion : createdDate;
+  const startDate = getPracticeHistoryStartDate(practice, [...completedDays]);
   const availableDays =
     startDate <= viewedDateKey ? calendarDaysBetween(startDate, viewedDateKey) + 1 : 0;
   const { current, longest } = getStreakCounts(practice);
@@ -177,18 +181,19 @@ function getPracticeStats(practice) {
   };
 }
 
-function renderWeekStrip(practice) {
+function renderHistoryStrip(practice) {
   const strip = document.createElement("div");
-  strip.className = "week-strip";
+  strip.className = "history-strip";
   strip.setAttribute("role", "group");
-  strip.setAttribute("aria-label", `${practice.title} this week`);
+  strip.setAttribute("aria-label", `${practice.title} daily history`);
 
-  const weekStart = new Date(`${viewedDateKey}T12:00:00`);
-  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+  const startDate = getPracticeHistoryStartDate(practice);
+  const dayCount =
+    startDate <= viewedDateKey ? calendarDaysBetween(startDate, viewedDateKey) + 1 : 0;
 
-  for (let offset = 0; offset < 7; offset += 1) {
-    const date = new Date(weekStart);
-    date.setDate(weekStart.getDate() + offset);
+  for (let offset = 0; offset < dayCount; offset += 1) {
+    const date = new Date(`${startDate}T12:00:00`);
+    date.setDate(date.getDate() + offset);
     const day = localDateKey(date);
     const weekday = new Intl.DateTimeFormat(undefined, { weekday: "narrow" }).format(date);
     const done = day <= viewedDateKey && isComplete(practice, day);
@@ -197,7 +202,7 @@ function renderWeekStrip(practice) {
     square.type = "button";
     square.dataset.action = "history-day";
     square.dataset.date = day;
-    cell.className = "weekday-cell";
+    cell.className = `weekday-cell${date.getDay() === 1 ? " is-week-start" : ""}`;
     square.className = `day-square${done ? " is-done" : ""}${day > viewedDateKey ? " is-upcoming" : ""}`;
     square.textContent = weekday;
     square.setAttribute(
@@ -225,11 +230,11 @@ function renderInlineStats(practice) {
   const summary = document.createElement("div");
   summary.className = "inline-stats";
 
-  for (const [label, shortLabel, value] of [
-    ["TOTAL DAYS", "D", stats.total],
-    ["OF DAYS", "%", `${stats.percentage}%`],
-    ["CURRENT STREAK", "C", stats.current],
-    ["LONGEST STREAK", "L", stats.longest],
+  for (const [label, value] of [
+    ["TOTAL DAYS", stats.total],
+    ["OF DAYS", `${stats.percentage}%`],
+    ["CURRENT STREAK", stats.current],
+    ["LONGEST STREAK", stats.longest],
   ]) {
     const metric = document.createElement("span");
     metric.className = "inline-stat";
@@ -238,12 +243,9 @@ function renderInlineStats(practice) {
     const name = document.createElement("span");
     name.className = "full-stat-label";
     name.textContent = label;
-    const shortName = document.createElement("span");
-    shortName.className = "short-stat-label";
-    shortName.textContent = shortLabel;
     const count = document.createElement("strong");
     count.textContent = String(value);
-    metric.append(name, shortName, count);
+    metric.append(name, count);
     summary.append(metric);
   }
 
@@ -294,6 +296,10 @@ function actionButton(action, label, icon, className = "") {
 
 function renderList() {
   const practices = orderedPractices();
+  const previousHistoryRow = expandedHistoryId
+    ? elements.list.querySelector(`[data-id="${CSS.escape(expandedHistoryId)}"]`)
+    : null;
+  const previousHistoryScrollLeft = previousHistoryRow?.scrollLeft ?? null;
   elements.list.replaceChildren();
   elements.emptyState.hidden = practices.length !== 0;
   elements.list.hidden = practices.length === 0;
@@ -348,7 +354,7 @@ function renderList() {
     history.id = `history-${practice.id}`;
     history.hidden = !historyExpanded;
     if (historyExpanded) {
-      history.append(renderWeekStrip(practice), renderInlineStats(practice), toggle);
+      history.append(renderHistoryStrip(practice), renderInlineStats(practice), toggle);
     } else {
       main.append(toggle);
     }
@@ -369,6 +375,11 @@ function renderList() {
 
     item.append(main, management);
     elements.list.append(item);
+  }
+
+  if (expandedHistoryId && previousHistoryScrollLeft !== null) {
+    const row = elements.list.querySelector(`[data-id="${CSS.escape(expandedHistoryId)}"]`);
+    if (row) row.scrollLeft = previousHistoryScrollLeft;
   }
 }
 
@@ -669,6 +680,22 @@ function onPointerDown(event) {
   const row = event.target.closest(".practice-row");
   if (!row) return;
   if (event.target.closest(".manage-controls, .history-toggle")) return;
+  if (row.classList.contains("is-history-open")) {
+    if (event.pointerType === "mouse") {
+      activePointer = {
+        kind: "history-scroll",
+        element: row,
+        id: row.dataset.id,
+        startX: event.clientX,
+        startY: event.clientY,
+        startScrollLeft: row.scrollLeft,
+        deltaX: 0,
+        deltaY: 0,
+        moved: false,
+      };
+    }
+    return;
+  }
   if (event.target.closest(".inline-history") && !event.target.closest(".practice-toggle")) return;
   const title = row.querySelector(".practice-title");
   const rowBounds = row.getBoundingClientRect();
@@ -688,11 +715,19 @@ function onPointerDown(event) {
 
 function onPointerMove(event) {
   if (!activePointer) return;
-  const { element, kind, maxRight, startX, startY } = activePointer;
+  const { element, kind, maxRight, startX, startY, startScrollLeft } = activePointer;
   const deltaX = event.clientX - startX;
   const deltaY = event.clientY - startY;
   activePointer.deltaX = deltaX;
   activePointer.deltaY = deltaY;
+  if (kind === "history-scroll") {
+    if (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
+      activePointer.moved = true;
+      element.classList.add("is-swiping");
+      element.scrollLeft = startScrollLeft - deltaX;
+    }
+    return;
+  }
   if (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
     activePointer.moved = true;
     element.classList.add("is-swiping");
@@ -706,6 +741,11 @@ function onPointerUp() {
   if (!activePointer) return;
   const { kind, element, id, maxRight, deltaX, deltaY, moved } = activePointer;
   activePointer = null;
+  if (kind === "history-scroll") {
+    element.classList.remove("is-swiping");
+    if (moved) suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
+    return;
+  }
   const target = kind === "date" ? elements.date : element.querySelector(".practice-title");
   if (!moved || Math.abs(deltaX) < 58 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) {
     element.classList.remove("is-swiping");

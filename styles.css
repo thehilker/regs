@@ -160,13 +160,24 @@ input:focus-visible {
 .practice-row.is-history-open {
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: none;
+  scrollbar-color: var(--dim) transparent;
+  scrollbar-width: thin;
   touch-action: pan-x pan-y;
   -webkit-overflow-scrolling: touch;
 }
 
 .practice-row.is-history-open::-webkit-scrollbar {
-  display: none;
+  height: 2px;
+}
+
+.practice-row.is-history-open::-webkit-scrollbar-thumb {
+  background: var(--dim);
+}
+
+.practice-row.is-history-open.is-swiping,
+.practice-row.is-history-open.is-swiping * {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .practice-row:first-child {
@@ -272,14 +283,23 @@ input:focus-visible {
 }
 
 .practice-row.is-history-open .practice-toggle {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  width: max-content;
+  min-width: max-content;
   min-height: 0;
+  flex: 0 0 auto;
   gap: 0;
   justify-content: flex-end;
-  padding: 0;
+  padding: 0 0 0 8px;
+  background: var(--ink);
 }
 
 .practice-row.is-history-open .practice-title {
-  text-overflow: ellipsis;
+  width: auto;
+  flex: 0 0 auto;
+  text-overflow: clip;
 }
 
 .check-mark svg {
@@ -315,7 +335,7 @@ input:focus-visible {
   grid-template-columns: max-content max-content max-content;
 }
 
-.week-strip {
+.history-strip {
   display: flex;
   align-items: center;
   gap: clamp(2px, 0.7vw, 7px);
@@ -323,6 +343,10 @@ input:focus-visible {
 
 .weekday-cell {
   display: grid;
+}
+
+.weekday-cell.is-week-start:not(:first-child) {
+  margin-left: clamp(4px, 0.7vw, 10px);
 }
 
 .day-square {
@@ -383,6 +407,14 @@ input:focus-visible {
   line-height: 1;
 }
 
+.full-stat-label {
+  display: inline;
+}
+
+.short-stat-label {
+  display: none;
+}
+
 .inline-stat strong {
   color: var(--paper);
   font-family: var(--sans);
@@ -390,10 +422,6 @@ input:focus-visible {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-}
-
-.short-stat-label {
-  display: none;
 }
 
 .history-toggle {
@@ -826,36 +854,19 @@ input:focus-visible {
     gap: clamp(4px, 1vw, 8px);
   }
 
-  .week-strip {
+  .history-strip {
     gap: clamp(0px, 0.3vw, 2px);
   }
 
   .day-square {
     width: clamp(28px, 6vw, 44px);
     height: clamp(28px, 6vw, 44px);
-    font-size: 14px;
   }
 
   .inline-stats {
     gap: clamp(3px, 0.7vw, 7px);
   }
 
-  .full-stat-label {
-    display: none;
-  }
-
-  .short-stat-label {
-    display: inline;
-  }
-
-  .inline-stat > span {
-    font-size: 14px;
-    letter-spacing: 0.02em;
-  }
-
-  .inline-stat strong {
-    font-size: 33px;
-  }
 }
 
 @media (max-width: 520px) {
@@ -889,14 +900,13 @@ input:focus-visible {
     gap: 4px;
   }
 
-  .week-strip {
+  .history-strip {
     gap: 1px;
   }
 
   .day-square {
     width: clamp(28px, 9.4vw, 38px);
     height: clamp(28px, 9.4vw, 38px);
-    font-size: 14px;
   }
 
   .inline-stats {
@@ -905,23 +915,6 @@ input:focus-visible {
 
   .inline-stat {
     gap: 2px;
-  }
-
-  .full-stat-label {
-    display: none;
-  }
-
-  .short-stat-label {
-    display: inline;
-  }
-
-  .inline-stat > span {
-    font-size: 14px;
-    letter-spacing: 0.02em;
-  }
-
-  .inline-stat strong {
-    font-size: 36px;
   }
 
   .check-mark {
