@@ -756,7 +756,8 @@ function onPointerMove(event) {
     if (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
       activePointer.moved = true;
       element.classList.add("is-swiping");
-      if (deltaX > 0) element.scrollLeft = startScrollLeft - deltaX;
+      const maxScroll = element.scrollWidth - element.clientWidth;
+      element.scrollLeft = Math.max(0, Math.min(maxScroll, startScrollLeft - deltaX));
     }
     return;
   }
@@ -777,11 +778,7 @@ function onPointerUp() {
     element.classList.remove("is-swiping");
     if (moved) {
       suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
-      if (deltaX < -58 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2) {
-        commitCompletion(id);
-      } else if (deltaX > 0) {
-        glideHistory(element, -velocityX);
-      }
+      glideHistory(element, -velocityX);
     }
     return;
   }
