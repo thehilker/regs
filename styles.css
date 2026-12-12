@@ -294,6 +294,7 @@ input:focus-visible {
   justify-content: flex-end;
   padding: 0 0 0 8px;
   background: var(--ink);
+  touch-action: pan-y;
 }
 
 .practice-row.is-history-open .practice-title {
@@ -401,7 +402,7 @@ input:focus-visible {
 
 .inline-stat > span {
   color: var(--muted);
-  font-size: 16px;
+  font-size: 9.6px;
   font-weight: 600;
   letter-spacing: 0.06em;
   line-height: 1;
