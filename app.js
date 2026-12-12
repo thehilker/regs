@@ -275,7 +275,6 @@ function moveViewedDate(amount) {
 
 function svgIcon(name) {
   const icons = {
-    chart: '<path d="M4 17V9m6 8V5m6 12v-6m5 6H2" />',
     check: '<path d="m4 8 3 3 6-7" />',
     edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L9 17l-4 1 1-4Z" />',
     trash: '<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" />',
@@ -333,16 +332,17 @@ function renderList() {
     mark.setAttribute("aria-hidden", "true");
     toggle.append(title, mark);
 
-    const actions = document.createElement("div");
-    actions.className = "row-actions";
-    const historyButton = actionButton(
-      "history",
-      `${historyExpanded ? "Hide" : "Show"} ${practice.title} history`,
-      svgIcon("chart"),
+    const historyButton = document.createElement("button");
+    historyButton.type = "button";
+    historyButton.className = "history-toggle";
+    historyButton.dataset.action = "history";
+    historyButton.textContent = "Stats";
+    historyButton.setAttribute(
+      "aria-label",
+      `${historyExpanded ? "Hide" : "Show"} ${practice.title} stats`,
     );
     historyButton.setAttribute("aria-expanded", String(historyExpanded));
     historyButton.setAttribute("aria-controls", `history-${practice.id}`);
-    actions.append(historyButton);
     const history = document.createElement("div");
     history.className = "inline-history";
     history.id = `history-${practice.id}`;
@@ -352,26 +352,7 @@ function renderList() {
     } else {
       main.append(toggle);
     }
-    main.append(history, actions);
-
-    const historyActions = document.createElement("div");
-    historyActions.className = "inline-history-actions";
-    historyActions.hidden = !historyExpanded;
-    if (historyExpanded) {
-      const detailButton = document.createElement("button");
-      detailButton.type = "button";
-      detailButton.className = "history-detail-button";
-      detailButton.dataset.action = "stats-full";
-      detailButton.textContent = "Full history ↗";
-      detailButton.setAttribute("aria-label", `View full ${practice.title} history`);
-      const closeButton = document.createElement("button");
-      closeButton.type = "button";
-      closeButton.className = "history-detail-button";
-      closeButton.dataset.action = "history";
-      closeButton.textContent = "Close";
-      closeButton.setAttribute("aria-label", `Hide ${practice.title} history`);
-      historyActions.append(detailButton, closeButton);
-    }
+    main.append(history, historyButton);
 
     const management = document.createElement("div");
     management.className = "manage-controls";
@@ -386,7 +367,7 @@ function renderList() {
       actionButton("delete", `Delete ${practice.title}`, svgIcon("trash"), "delete-button"),
     );
 
-    item.append(main, historyActions, management);
+    item.append(main, management);
     elements.list.append(item);
   }
 }
@@ -606,9 +587,12 @@ function showDailyView() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function toggleInlineHistory(practiceId) {
+function toggleInlineHistory(practiceId, restoreFocus = false) {
   expandedHistoryId = expandedHistoryId === practiceId ? null : practiceId;
   renderList();
+  if (restoreFocus) {
+    elements.list.querySelector(`[data-id="${CSS.escape(practiceId)}"] .history-toggle`)?.focus();
+  }
 }
 
 function onActionClick(event) {
@@ -638,7 +622,7 @@ function onActionClick(event) {
   } else if (action === "history-day" && practiceId && target.dataset.date) {
     commitCompletion(practiceId, target.dataset.date);
   } else if (action === "history" && practiceId) {
-    toggleInlineHistory(practiceId);
+    toggleInlineHistory(practiceId, true);
   } else if (action === "stats" && practiceId) {
     openStatistics(practiceId);
   } else if (action === "stats-full" && practiceId) {
@@ -680,11 +664,16 @@ function onPointerDown(event) {
   }
   const row = event.target.closest(".practice-row");
   if (!row) return;
-  if (event.target.closest(".manage-controls, .row-actions, .inline-history")) return;
+  if (event.target.closest(".manage-controls, .history-toggle")) return;
+  if (event.target.closest(".inline-history") && !event.target.closest(".practice-toggle")) return;
+  const title = row.querySelector(".practice-title");
+  const rowBounds = row.getBoundingClientRect();
+  const titleBounds = title.getBoundingClientRect();
   activePointer = {
     kind: "practice",
     element: row,
     id: row.dataset.id,
+    maxRight: Math.max(0, rowBounds.right - titleBounds.right),
     startX: event.clientX,
     startY: event.clientY,
     deltaX: 0,
@@ -695,7 +684,7 @@ function onPointerDown(event) {
 
 function onPointerMove(event) {
   if (!activePointer) return;
-  const { element, kind, startX, startY } = activePointer;
+  const { element, kind, maxRight, startX, startY } = activePointer;
   const deltaX = event.clientX - startX;
   const deltaY = event.clientY - startY;
   activePointer.deltaX = deltaX;
@@ -704,14 +693,14 @@ function onPointerMove(event) {
     activePointer.moved = true;
     element.classList.add("is-swiping");
     const target = kind === "date" ? elements.date : element.querySelector(".practice-title");
-    const maxRight = kind === "date" ? 56 : Math.max(0, element.clientWidth - target.offsetWidth - target.offsetLeft);
-    target.style.transform = `translateX(${Math.max(-56, Math.min(maxRight, deltaX))}px)`;
+    const rightLimit = kind === "date" ? 56 : maxRight;
+    target.style.transform = `translateX(${Math.max(-56, Math.min(rightLimit, deltaX))}px)`;
   }
 }
 
 function onPointerUp() {
   if (!activePointer) return;
-  const { kind, element, id, deltaX, deltaY, moved } = activePointer;
+  const { kind, element, id, maxRight, deltaX, deltaY, moved } = activePointer;
   activePointer = null;
   const target = kind === "date" ? elements.date : element.querySelector(".practice-title");
   if (!moved || Math.abs(deltaX) < 58 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) {
@@ -733,7 +722,6 @@ function onPointerUp() {
     return;
   }
 
-  const maxRight = Math.max(0, element.clientWidth - target.offsetLeft - target.offsetWidth);
   element.classList.remove("is-swiping");
   target.style.transform = `translateX(${maxRight}px)`;
   window.setTimeout(() => {

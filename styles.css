@@ -252,7 +252,6 @@ input:focus-visible {
 .practice-row.is-history-open .practice-title {
   width: 100%;
   flex: 1;
-  font-size: clamp(22px, 3.8vw, 52px);
   text-align: right;
 }
 
@@ -260,21 +259,11 @@ input:focus-visible {
   display: none;
 }
 
-.practice-row.is-history-open .practice-main {
-  display: block;
-  min-height: 0;
-  padding: 8px 0 0;
-}
-
 .practice-row.is-history-open .practice-toggle {
   min-height: 0;
   gap: 0;
   justify-content: flex-end;
   padding: 0;
-}
-
-.practice-row.is-history-open .row-actions {
-  display: none;
 }
 
 .practice-row.is-history-open .practice-title {
@@ -286,7 +275,6 @@ input:focus-visible {
   height: 12px;
 }
 
-.row-actions,
 .manage-controls {
   position: relative;
   z-index: 1;
@@ -300,6 +288,9 @@ input:focus-visible {
   position: relative;
   z-index: 1;
   display: grid;
+  width: 100%;
+  min-width: 0;
+  flex: 1;
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
   gap: clamp(6px, 1vw, 12px);
@@ -383,26 +374,34 @@ input:focus-visible {
   display: none;
 }
 
-.inline-history-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 16px;
-  padding: 0 0 12px;
-}
-
-.history-detail-button {
-  flex: 0 0 auto;
-  padding: 4px 0;
+.history-toggle {
+  position: absolute;
+  z-index: 2;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
   border: 0;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 10px;
-  transition: color 160ms ease;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.history-detail-button:hover {
+.history-toggle:focus-visible {
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: visible;
+  clip: auto;
+  clip-path: none;
+  inset-inline-start: 0;
+  top: 50%;
+  border: 1px solid var(--line);
+  background: var(--ink);
   color: var(--paper);
+  transform: translateY(-50%);
 }
 
 .icon-button {
@@ -798,16 +797,9 @@ input:focus-visible {
     font-size: clamp(72px, 8vw, 104px);
   }
 
-  .row-actions {
-    gap: 14px;
-  }
 }
 
 @media (max-width: 760px) {
-  .practice-row.is-history-open .practice-title {
-    font-size: clamp(15px, 4vw, 36px);
-  }
-
   .inline-history {
     gap: clamp(4px, 1vw, 8px);
   }
@@ -871,10 +863,6 @@ input:focus-visible {
     font-size: clamp(39px, 10vw, 54px);
   }
 
-  .practice-row.is-history-open .practice-title {
-    font-size: clamp(15px, 4.7vw, 26px);
-  }
-
   .inline-history {
     gap: 4px;
   }
@@ -912,20 +900,6 @@ input:focus-visible {
 
   .inline-stat strong {
     font-size: 12px;
-  }
-
-  .history-detail-button {
-    font-size: 9px;
-  }
-
-  .row-actions {
-    gap: 0;
-  }
-
-  .row-actions .icon-button {
-    width: 34px;
-    height: 38px;
-    flex-basis: 34px;
   }
 
   .check-mark {
