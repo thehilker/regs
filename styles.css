@@ -157,6 +157,18 @@ input:focus-visible {
   touch-action: pan-y;
 }
 
+.practice-row.is-history-open {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+.practice-row.is-history-open::-webkit-scrollbar {
+  display: none;
+}
+
 .practice-row:first-child {
   border-top: 1px solid var(--line);
 }
@@ -296,6 +308,13 @@ input:focus-visible {
   gap: clamp(6px, 1vw, 12px);
 }
 
+.practice-row.is-history-open .inline-history {
+  width: max-content;
+  min-width: 100%;
+  flex: 0 0 max-content;
+  grid-template-columns: max-content max-content max-content;
+}
+
 .week-strip {
   display: flex;
   align-items: center;
@@ -308,15 +327,15 @@ input:focus-visible {
 
 .day-square {
   display: grid;
-  width: clamp(18px, 5.7vw, 28px);
-  height: clamp(18px, 5.7vw, 28px);
+  width: clamp(36px, 11.4vw, 56px);
+  height: clamp(36px, 11.4vw, 56px);
   place-items: center;
   padding: 0;
   border: 1px solid #44463d;
   border-radius: 0;
   background: #191a17;
   color: var(--paper);
-  font-size: 10px;
+  font-size: 20px;
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
@@ -350,24 +369,27 @@ input:focus-visible {
 
 .inline-stat {
   display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   white-space: nowrap;
 }
 
 .inline-stat > span {
   color: var(--muted);
-  font-size: 8px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.06em;
+  line-height: 1;
 }
 
 .inline-stat strong {
   color: var(--paper);
   font-family: var(--sans);
-  font-size: 13px;
+  font-size: 39px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 .short-stat-label {
@@ -809,9 +831,9 @@ input:focus-visible {
   }
 
   .day-square {
-    width: clamp(14px, 3vw, 22px);
-    height: clamp(14px, 3vw, 22px);
-    font-size: 7px;
+    width: clamp(28px, 6vw, 44px);
+    height: clamp(28px, 6vw, 44px);
+    font-size: 14px;
   }
 
   .inline-stats {
@@ -827,12 +849,12 @@ input:focus-visible {
   }
 
   .inline-stat > span {
-    font-size: 7px;
+    font-size: 14px;
     letter-spacing: 0.02em;
   }
 
   .inline-stat strong {
-    font-size: 11px;
+    font-size: 33px;
   }
 }
 
@@ -872,9 +894,9 @@ input:focus-visible {
   }
 
   .day-square {
-    width: clamp(14px, 4.7vw, 19px);
-    height: clamp(14px, 4.7vw, 19px);
-    font-size: 7px;
+    width: clamp(28px, 9.4vw, 38px);
+    height: clamp(28px, 9.4vw, 38px);
+    font-size: 14px;
   }
 
   .inline-stats {
@@ -894,12 +916,12 @@ input:focus-visible {
   }
 
   .inline-stat > span {
-    font-size: 7px;
+    font-size: 14px;
     letter-spacing: 0.02em;
   }
 
   .inline-stat strong {
-    font-size: 12px;
+    font-size: 36px;
   }
 
   .check-mark {

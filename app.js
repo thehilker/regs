@@ -590,6 +590,10 @@ function showDailyView() {
 function toggleInlineHistory(practiceId, restoreFocus = false) {
   expandedHistoryId = expandedHistoryId === practiceId ? null : practiceId;
   renderList();
+  if (expandedHistoryId === practiceId) {
+    const row = elements.list.querySelector(`[data-id="${CSS.escape(practiceId)}"]`);
+    row.scrollLeft = row.scrollWidth;
+  }
   if (restoreFocus) {
     elements.list.querySelector(`[data-id="${CSS.escape(practiceId)}"] .history-toggle`)?.focus();
   }
