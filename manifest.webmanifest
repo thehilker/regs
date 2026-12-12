@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Still — Daily Practice",
+  "short_name": "Still",
+  "description": "A quiet place to keep the practices you want to return to.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#10110f",
+  "theme_color": "#10110f",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

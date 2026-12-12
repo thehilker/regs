@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#10110f" />
+    <meta
+      name="description"
+      content="A quiet place to keep the practices you want to return to."
+    />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Tilt+Warp&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <title>Still — Daily practice</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <main id="main-content">
+        <section class="daily-view" aria-labelledby="selected-date">
+          <div class="day-heading">
+            <div class="date-navigation" role="group" aria-label="Browse practice dates">
+              <button
+                class="date-step"
+                type="button"
+                data-action="previous-day"
+                aria-label="Previous day"
+              >
+                ←
+              </button>
+              <h1 id="selected-date" class="date-heading" aria-live="polite"></h1>
+              <button
+                class="date-step"
+                type="button"
+                data-action="next-day"
+                aria-label="Next day"
+              >
+                →
+              </button>
+            </div>
+          </div>
+
+          <ol class="practice-list" aria-label="Daily practices"></ol>
+
+          <div class="empty-state" hidden>
+            <p>A little space for what matters to you.</p>
+            <button class="text-button" type="button" data-action="add">
+              Add your first practice <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+
+          <footer class="list-footer">
+            <div class="list-footer-actions">
+              <button class="add-button" type="button" data-action="add">
+                <span class="add-mark" aria-hidden="true">+</span>
+                <span>Add a practice</span>
+              </button>
+              <button class="text-button manage-toggle" type="button" data-action="manage">
+                Edit list
+              </button>
+            </div>
+            <p class="gesture-hint">SWIPE LEFT TO MARK · RIGHT FOR HISTORY</p>
+          </footer>
+        </section>
+
+        <section class="statistics-view" aria-labelledby="stats-title" hidden>
+          <button class="back-button" type="button" data-action="back">
+            <span aria-hidden="true">←</span> Today
+          </button>
+          <div class="stats-heading">
+            <p class="eyebrow">A PRACTICE, OVER TIME</p>
+            <h1 id="stats-title" class="stats-title"></h1>
+          </div>
+          <div class="range-picker" role="group" aria-label="Statistics time range">
+            <button type="button" data-range="7" aria-pressed="false">7 days</button>
+            <button type="button" data-range="30" aria-pressed="true">30 days</button>
+            <button type="button" data-range="90" aria-pressed="false">90 days</button>
+            <button type="button" data-range="all" aria-pressed="false">All time</button>
+          </div>
+          <div class="chart-wrap">
+            <div class="chart-caption eyebrow">DAYS RETURNED TO</div>
+            <svg
+              class="history-chart"
+              viewBox="0 0 720 210"
+              role="img"
+              aria-label="Practice completion history"
+              preserveAspectRatio="none"
+            ></svg>
+            <div class="chart-dates" aria-hidden="true"></div>
+          </div>
+          <div class="stats-summary">
+            <div class="summary-item">
+              <span class="eyebrow">DAYS PRACTICED</span>
+              <strong class="summary-total"></strong>
+            </div>
+            <div class="summary-item summary-percent">
+              <span class="eyebrow">OF THE DAYS</span>
+              <strong class="summary-rate"></strong>
+            </div>
+          </div>
+          <p class="stats-footnote"></p>
+        </section>
+      </main>
+
+      <div class="toast" role="status" aria-live="polite"></div>
+
+      <dialog class="practice-dialog" aria-labelledby="dialog-title">
+        <form class="practice-form">
+          <p class="eyebrow">MAKE IT YOURS</p>
+          <h2 id="dialog-title">A daily practice</h2>
+          <label for="practice-name">What do you want to return to?</label>
+          <input
+            id="practice-name"
+            name="name"
+            type="text"
+            maxlength="32"
+            autocomplete="off"
+            placeholder="For example, read"
+            required
+          />
+          <div class="dialog-actions">
+            <button class="text-button cancel-button" type="button" data-action="cancel">
+              Cancel
+            </button>
+            <button class="save-button" type="submit">Keep this practice <span>↗</span></button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
