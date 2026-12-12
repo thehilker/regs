@@ -158,6 +158,25 @@ function getStreakCounts(practice) {
   return { current, longest };
 }
 
+function getPracticeStats(practice) {
+  const createdDate = localDateKey(new Date(practice.createdAt));
+  const completedDays = new Set(
+    (state.completions[practice.id] ?? []).filter((day) => day <= viewedDateKey),
+  );
+  const firstCompletion = [...completedDays].sort()[0];
+  const startDate = firstCompletion && firstCompletion < createdDate ? firstCompletion : createdDate;
+  const availableDays =
+    startDate <= viewedDateKey ? calendarDaysBetween(startDate, viewedDateKey) + 1 : 0;
+  const { current, longest } = getStreakCounts(practice);
+
+  return {
+    total: completedDays.size,
+    percentage: availableDays ? Math.round((completedDays.size / availableDays) * 100) : 0,
+    current,
+    longest,
+  };
+}
+
 function renderWeekStrip(practice) {
   const strip = document.createElement("div");
   strip.className = "week-strip";
@@ -174,21 +193,55 @@ function renderWeekStrip(practice) {
     const weekday = new Intl.DateTimeFormat(undefined, { weekday: "narrow" }).format(date);
     const done = day <= viewedDateKey && isComplete(practice, day);
     const cell = document.createElement("span");
-    const square = document.createElement("span");
+    const square = document.createElement("button");
+    square.type = "button";
+    square.dataset.action = "history-day";
+    square.dataset.date = day;
     cell.className = "weekday-cell";
     square.className = `day-square${done ? " is-done" : ""}${day > viewedDateKey ? " is-upcoming" : ""}`;
     square.textContent = weekday;
     square.setAttribute(
       "aria-label",
       `${new Intl.DateTimeFormat(undefined, { weekday: "long", month: "short", day: "numeric" }).format(date)}: ${
-        done ? "done" : day > viewedDateKey ? "upcoming" : "not done"
+        day > viewedDateKey ? "upcoming" : done ? "done, tap to undo" : "not done, tap to mark done"
       }`,
     );
+    square.setAttribute("aria-pressed", String(done));
+    square.title = new Intl.DateTimeFormat(undefined, {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    }).format(date);
+    square.disabled = day > viewedDateKey;
     cell.append(square);
     strip.append(cell);
   }
 
   return strip;
+}
+
+function renderInlineStats(practice) {
+  const stats = getPracticeStats(practice);
+  const summary = document.createElement("div");
+  summary.className = "inline-stats";
+
+  for (const [label, value] of [
+    ["TOTAL DAYS", stats.total],
+    ["OF DAYS", `${stats.percentage}%`],
+    ["CURRENT STREAK", stats.current],
+    ["LONGEST STREAK", stats.longest],
+  ]) {
+    const metric = document.createElement("span");
+    metric.className = "inline-stat";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const count = document.createElement("strong");
+    count.textContent = String(value);
+    metric.append(name, count);
+    summary.append(metric);
+  }
+
+  return summary;
 }
 
 function updateDate() {
@@ -274,48 +327,40 @@ function renderList() {
     mark.setAttribute("aria-hidden", "true");
     toggle.append(title, mark);
 
-    const streaks = document.createElement("div");
-    streaks.className = "inline-streaks";
-    streaks.hidden = !historyExpanded;
-    if (historyExpanded) {
-      const { current, longest } = getStreakCounts(practice);
-      for (const [label, value] of [["CURRENT", current], ["LONGEST", longest]]) {
-        const metric = document.createElement("span");
-        metric.className = "streak-metric";
-        const name = document.createElement("span");
-        name.textContent = label;
-        const count = document.createElement("strong");
-        count.textContent = String(value);
-        metric.append(name, count);
-        streaks.append(metric);
-      }
-    }
-
     const actions = document.createElement("div");
     actions.className = "row-actions";
     const historyButton = actionButton(
       "history",
-      `${historyExpanded ? "Hide" : "Show"} ${practice.title} streaks`,
+      `${historyExpanded ? "Hide" : "Show"} ${practice.title} history`,
       svgIcon("chart"),
     );
     historyButton.setAttribute("aria-expanded", String(historyExpanded));
     historyButton.setAttribute("aria-controls", `history-${practice.id}`);
     actions.append(historyButton);
-    main.append(toggle, streaks, actions);
+    main.append(toggle, actions);
 
     const history = document.createElement("div");
     history.className = "inline-history";
     history.id = `history-${practice.id}`;
     history.hidden = !historyExpanded;
     if (historyExpanded) {
-      history.append(renderWeekStrip(practice));
+      history.append(renderWeekStrip(practice), renderInlineStats(practice));
+      const historyActions = document.createElement("div");
+      historyActions.className = "inline-history-actions";
       const detailButton = document.createElement("button");
       detailButton.type = "button";
       detailButton.className = "history-detail-button";
       detailButton.dataset.action = "stats-full";
       detailButton.textContent = "Full history ↗";
       detailButton.setAttribute("aria-label", `View full ${practice.title} history`);
-      history.append(detailButton);
+      const closeButton = document.createElement("button");
+      closeButton.type = "button";
+      closeButton.className = "history-detail-button";
+      closeButton.dataset.action = "history";
+      closeButton.textContent = "Close";
+      closeButton.setAttribute("aria-label", `Hide ${practice.title} history`);
+      historyActions.append(detailButton, closeButton);
+      history.append(historyActions);
     }
 
     const management = document.createElement("div");
@@ -336,11 +381,11 @@ function renderList() {
   }
 }
 
-function commitCompletion(practiceId) {
+function commitCompletion(practiceId, day = viewedDateKey) {
   const entries = new Set(state.completions[practiceId] ?? []);
-  const completed = entries.has(viewedDateKey);
-  if (completed) entries.delete(viewedDateKey);
-  else entries.add(viewedDateKey);
+  const completed = entries.has(day);
+  if (completed) entries.delete(day);
+  else entries.add(day);
   state.completions[practiceId] = [...entries].sort();
   persist();
   renderList();
@@ -580,6 +625,8 @@ function onActionClick(event) {
     openDialog();
   } else if (action === "complete" && practiceId) {
     commitCompletion(practiceId);
+  } else if (action === "history-day" && practiceId && target.dataset.date) {
+    commitCompletion(practiceId, target.dataset.date);
   } else if (action === "history" && practiceId) {
     toggleInlineHistory(practiceId);
   } else if (action === "stats" && practiceId) {
@@ -623,7 +670,7 @@ function onPointerDown(event) {
   }
   const row = event.target.closest(".practice-row");
   if (!row) return;
-  if (event.target.closest(".manage-controls, .row-actions")) return;
+  if (event.target.closest(".manage-controls, .row-actions, .inline-history")) return;
   activePointer = {
     kind: "practice",
     element: row,
@@ -646,8 +693,9 @@ function onPointerMove(event) {
   if (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
     activePointer.moved = true;
     element.classList.add("is-swiping");
-    const target = kind === "date" ? elements.date : element.querySelector(".practice-main");
-    target.style.transform = `translateX(${Math.max(-56, Math.min(56, deltaX))}px)`;
+    const target = kind === "date" ? elements.date : element.querySelector(".practice-title");
+    const maxRight = kind === "date" ? 56 : Math.max(0, element.clientWidth - target.offsetWidth - 8);
+    target.style.transform = `translateX(${Math.max(-56, Math.min(maxRight, deltaX))}px)`;
   }
 }
 
@@ -655,19 +703,32 @@ function onPointerUp() {
   if (!activePointer) return;
   const { kind, element, id, deltaX, deltaY, moved } = activePointer;
   activePointer = null;
-  element.classList.remove("is-swiping");
-  const target = kind === "date" ? elements.date : element.querySelector(".practice-main");
-  target.style.transform = "";
-  if (!moved || Math.abs(deltaX) < 58 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) return;
+  const target = kind === "date" ? elements.date : element.querySelector(".practice-title");
+  if (!moved || Math.abs(deltaX) < 58 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) {
+    element.classList.remove("is-swiping");
+    target.style.transform = "";
+    return;
+  }
   if (kind === "date") {
+    element.classList.remove("is-swiping");
+    target.style.transform = "";
     moveViewedDate(deltaX < 0 ? -1 : 1);
     return;
   }
   suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
-  element.classList.add(deltaX < 0 ? "swiped-left" : "swiped-right");
-  window.setTimeout(() => element.classList.remove("swiped-left", "swiped-right"), 260);
-  if (deltaX < 0) commitCompletion(id);
-  else toggleInlineHistory(id);
+  if (deltaX < 0) {
+    element.classList.remove("is-swiping");
+    target.style.transform = "";
+    commitCompletion(id);
+    return;
+  }
+
+  const maxRight = Math.max(0, element.clientWidth - target.offsetLeft - target.offsetWidth - 8);
+  element.classList.remove("is-swiping");
+  target.style.transform = `translateX(${maxRight}px)`;
+  window.setTimeout(() => {
+    toggleInlineHistory(id);
+  }, 230);
 }
 
 elements.shell.addEventListener("click", onActionClick);
@@ -680,7 +741,7 @@ window.addEventListener("pointercancel", () => {
     const target =
       activePointer.kind === "date"
         ? elements.date
-        : activePointer.element.querySelector(".practice-main");
+        : activePointer.element.querySelector(".practice-title");
     target.style.removeProperty("transform");
   }
   activePointer = null;
