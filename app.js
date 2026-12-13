@@ -721,6 +721,7 @@ function onPointerDown(event) {
       deltaX: 0,
       deltaY: 0,
       moved: false,
+      captured: false,
     };
     return;
   }
@@ -756,6 +757,11 @@ function onPointerMove(event) {
     if (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
       activePointer.moved = true;
       element.classList.add("is-swiping");
+      if (!activePointer.captured && element.setPointerCapture) {
+        element.setPointerCapture(event.pointerId);
+        activePointer.captured = true;
+      }
+      if (event.cancelable) event.preventDefault();
       const maxScroll = element.scrollWidth - element.clientWidth;
       element.scrollLeft = Math.max(0, Math.min(maxScroll, startScrollLeft - deltaX));
     }
@@ -778,7 +784,16 @@ function onPointerUp() {
     element.classList.remove("is-swiping");
     if (moved) {
       suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
-      glideHistory(element, -velocityX);
+      const maxScroll = element.scrollWidth - element.clientWidth;
+      const returnedToTitle =
+        deltaX < -40 &&
+        Math.abs(deltaX) > Math.abs(deltaY) * 1.2 &&
+        maxScroll - element.scrollLeft <= 2;
+      if (returnedToTitle) {
+        toggleInlineHistory(id);
+      } else {
+        glideHistory(element, -velocityX);
+      }
     }
     return;
   }
