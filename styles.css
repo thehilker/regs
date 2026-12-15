@@ -202,25 +202,36 @@ input:focus-visible {
   inset: 0;
   background: var(--complete);
   content: "";
-  transform: scaleX(var(--swipe-progress, 0));
+  transform: scaleX(0);
   transform-origin: right center;
   transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .practice-row.is-complete::before {
-  transform: scaleX(var(--swipe-progress, 1));
+  transform: scaleX(1);
+}
+
+.practice-row.is-swipe-settling.is-complete::before {
+  transform: scaleX(0);
+  transition: none;
+}
+
+.practice-row.is-swipe-settling:not(.is-complete)::before {
+  transform: scaleX(1);
+  transition: none;
+}
+
+.swipe-fill {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .practice-row.is-editing::before {
   display: none;
-}
-
-.practice-row.is-swiping::before {
-  transition: none;
-}
-
-.practice-row.is-completion-settling::before {
-  animation: completion-spring 420ms ease-out;
 }
 
 .practice-row.just-toggled .practice-title {
@@ -269,6 +280,15 @@ input:focus-visible {
 
 .practice-row.is-complete .practice-title {
   color: var(--ink);
+}
+
+.practice-row.is-swipe-preview .practice-title {
+  background: linear-gradient(to right, var(--swipe-title-incoming) var(--swipe-percent), var(--swipe-title-base) var(--swipe-percent));
+  background-repeat: no-repeat;
+  background-size: var(--swipe-width) 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
 }
 
 .check-mark {
@@ -799,21 +819,6 @@ input:focus-visible {
 .save-button:hover {
   background: #ff824b;
   transform: translateY(-1px);
-}
-
-@keyframes completion-spring {
-  0% {
-    transform: scaleX(var(--settle-from));
-  }
-  60% {
-    transform: scaleX(var(--settle-to));
-  }
-  80% {
-    transform: scaleX(var(--settle-rebound));
-  }
-  100% {
-    transform: scaleX(var(--settle-to));
-  }
 }
 
 @keyframes arrive {

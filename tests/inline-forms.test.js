@@ -148,33 +148,79 @@ try {
     click('[data-action="cancel-add"]');
   });
 
-  await test("completion swipe springs after the threshold and can be undone", async () => {
+  await test("right swipe fills and toggles at 60 percent; left swipe does nothing", async () => {
     const win = frame.contentWindow;
     const pointer = (type, x, y) => new win.PointerEvent(type, {
       bubbles: true, isPrimary: true, pointerId: 1, clientX: x, clientY: y,
     });
-    const swipe = async (fraction, expected) => {
-      let row = app().querySelector(".practice-row");
+    const swipe = (fraction, expected, thresholdReached) => {
+      const row = app().querySelector(".practice-row");
       const bounds = row.getBoundingClientRect();
-      const x = bounds.right - 2;
+      const x = 0;
       const y = bounds.top + bounds.height / 2;
+      const title = row.querySelector(".practice-toggle");
       const titleX = row.querySelector(".practice-title").getBoundingClientRect().x;
-      row.querySelector(".practice-toggle").dispatchEvent(pointer("pointerdown", x, y));
-      win.dispatchEvent(pointer("pointermove", x - bounds.width * fraction, y));
-      row = app().querySelector(".practice-row");
-      assert(row.classList.contains("is-complete") === expected, "Swipe changed completion at the wrong threshold");
-      assert(row.querySelector(".practice-title").getBoundingClientRect().x === titleX, "Title moved during swipe");
-      if (fraction >= 0.75) {
-        assert(row.classList.contains("is-completion-settling"), "Completion spring did not start");
-        assert(win.getComputedStyle(row, "::before").animationName === "completion-spring", "Completion spring animation is missing");
+      const before = localStorage.getItem(key);
+      title.dispatchEvent(pointer("pointerdown", x, y));
+      win.dispatchEvent(pointer("pointermove", x + bounds.width * fraction, y));
+      const current = app().querySelector(".practice-row");
+      assert(current.classList.contains("is-complete") === expected, "Completion changed at the wrong threshold");
+      assert(!current.classList.contains("is-history-open"), "Swipe opened history");
+      assert(current.querySelector(".practice-title").getBoundingClientRect().x === titleX, "Title moved during swipe");
+      if (fraction > 0) {
+        const fill = current.querySelector(".swipe-fill path");
+        assert(fill, "Liquid fill is missing");
+        const color = win.getComputedStyle(fill).fill;
+        assert(color === (expected === thresholdReached ? "rgb(255, 95, 31)" : "rgb(16, 17, 15)"), "Swipe fill has the wrong color");
+        assert(fill.getAttribute("d").includes(" C "), "Swipe fill has no curved edge");
+        assert(parseFloat(win.getComputedStyle(current.querySelector(".practice-title")).backgroundSize) === current.clientWidth, "Title colors do not align with the row");
+      } else {
+        assert(!current.querySelector(".swipe-fill"), "Left swipe displayed a fill");
       }
-      win.dispatchEvent(pointer("pointerup", x - bounds.width * fraction, y));
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      assert(!app().querySelector(".practice-row").classList.contains("is-completion-settling"), "Spring did not settle");
+      if (!thresholdReached) assert(localStorage.getItem(key) === before, "Incomplete swipe changed saved data");
+      win.dispatchEvent(pointer("pointerup", x + bounds.width * fraction, y));
+      current.querySelector(".practice-toggle").click();
+      assert(!app().querySelector('[data-form="edit"]'), "Swipe opened the editor");
     };
-    await swipe(0.5, false);
-    await swipe(0.76, true);
-    await swipe(0.76, false);
+    swipe(-0.9, false, false);
+    swipe(0.599, false, false);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    assert(!app().querySelector(".swipe-fill"), "Incomplete swipe did not spring back");
+    swipe(0.6, true, true);
+    swipe(-0.9, true, false);
+    swipe(0.599, true, false);
+    swipe(0.6, false, true);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    assert(!app().querySelector(".swipe-fill"), "Completed swipe did not settle");
+  });
+
+  await test("cancelled and failed swipes do not change completion", async () => {
+    const win = frame.contentWindow;
+    const row = app().querySelector(".practice-row");
+    const bounds = row.getBoundingClientRect();
+    const pointer = (type, x) => new win.PointerEvent(type, {
+      bubbles: true, isPrimary: true, pointerId: 1, clientX: x, clientY: bounds.top + bounds.height / 2,
+    });
+    const before = localStorage.getItem(key);
+    row.querySelector(".practice-toggle").dispatchEvent(pointer("pointerdown", 0));
+    win.dispatchEvent(pointer("pointermove", bounds.width * 0.4));
+    win.dispatchEvent(pointer("pointercancel", bounds.width * 0.4));
+    assert(!row.classList.contains("is-complete") && localStorage.getItem(key) === before, "Cancelled swipe changed completion");
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    assert(!row.querySelector(".swipe-fill"), "Cancelled swipe did not spring back");
+    const storage = win.Storage.prototype;
+    const original = storage.setItem;
+    try {
+      storage.setItem = () => { throw new Error("Storage unavailable"); };
+      row.querySelector(".practice-toggle").dispatchEvent(pointer("pointerdown", 0));
+      win.dispatchEvent(pointer("pointermove", bounds.width * 0.6));
+      win.dispatchEvent(pointer("pointerup", bounds.width * 0.6));
+      row.querySelector(".practice-toggle").click();
+      assert(!row.classList.contains("is-complete"), "Failed save changed completion");
+      assert(localStorage.getItem(key) === before, "Failed save changed saved data");
+    } finally {
+      storage.setItem = original;
+    }
   });
 
   await test("edit can cancel or save without changing completion data", async () => {

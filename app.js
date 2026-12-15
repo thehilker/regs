@@ -33,6 +33,7 @@ let suppressedSwipeClick = null;
 let toastTimeout = 0;
 const historyGlideFrames = new WeakMap();
 const historyBounceAnimations = new WeakMap();
+const swipeFillAnimations = new WeakMap();
 
 function localDateKey(date = new Date()) {
   const year = date.getFullYear();
@@ -452,33 +453,25 @@ function renderList() {
   }
 }
 
-function commitCompletion(practiceId, day = viewedDateKey, swipeProgress = null) {
-  const entries = new Set(state.completions[practiceId] ?? []);
+function commitCompletion(practiceId, day = viewedDateKey) {
+  const previous = state.completions[practiceId];
+  const entries = new Set(previous ?? []);
   const completed = entries.has(day);
   if (completed) entries.delete(day);
   else entries.add(day);
   state.completions[practiceId] = [...entries].sort();
-  persist();
+  if (!persist()) {
+    if (previous === undefined) delete state.completions[practiceId];
+    else state.completions[practiceId] = previous;
+    return false;
+  }
   renderList();
   const row = elements.list.querySelector(`[data-id="${CSS.escape(practiceId)}"]`);
   if (row) {
-    if (swipeProgress !== null) {
-      row.style.setProperty("--settle-from", swipeProgress);
-      row.style.setProperty("--settle-to", completed ? 0 : 1);
-      row.style.setProperty("--settle-rebound", completed ? 0.04 : 0.96);
-      row.classList.add("is-completion-settling");
-      row.addEventListener("animationend", (event) => {
-        if (event.pseudoElement !== "::before") return;
-        row.classList.remove("is-completion-settling");
-        row.style.removeProperty("--settle-from");
-        row.style.removeProperty("--settle-to");
-        row.style.removeProperty("--settle-rebound");
-      });
-    } else {
-      row.classList.add("just-toggled");
-      window.setTimeout(() => row.classList.remove("just-toggled"), 340);
-    }
+    row.classList.add("just-toggled");
+    window.setTimeout(() => row.classList.remove("just-toggled"), 340);
   }
+  return true;
 }
 
 function reorderPractice(practiceId, direction) {
@@ -703,6 +696,76 @@ function glideHistory(row, velocity) {
   historyGlideFrames.set(row, requestAnimationFrame(tick));
 }
 
+function clearSwipeFill(row) {
+  const swipe = swipeFillAnimations.get(row);
+  if (swipe) cancelAnimationFrame(swipe.frame);
+  swipeFillAnimations.delete(row);
+  row.querySelector(".swipe-fill")?.remove();
+  row.classList.remove("is-swipe-preview", "is-swipe-settling");
+  row.style.removeProperty("--swipe-percent");
+  row.style.removeProperty("--swipe-width");
+  row.style.removeProperty("--swipe-title-incoming");
+  row.style.removeProperty("--swipe-title-base");
+}
+
+function createSwipeFill(row, becomingComplete, centerY) {
+  clearSwipeFill(row);
+  const svg = document.createElementNS(NS, "svg");
+  svg.classList.add("swipe-fill");
+  svg.setAttribute("viewBox", "0 0 1000 1000");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("fill", becomingComplete ? "var(--complete)" : "var(--ink)");
+  svg.append(path);
+  row.append(svg);
+  row.classList.add("is-swipe-preview");
+  row.style.setProperty("--swipe-width", `${row.clientWidth}px`);
+  row.style.setProperty("--swipe-title-incoming", becomingComplete ? "var(--ink)" : "var(--paper)");
+  row.style.setProperty("--swipe-title-base", becomingComplete ? "var(--paper)" : "var(--ink)");
+  return { row, path, centerY };
+}
+
+function drawSwipeFill(swipe, progress) {
+  const amount = Math.max(0, Math.min(1, progress));
+  const tip = amount * 1000;
+  const edge = Math.max(0, tip - 130 * Math.sin(Math.PI * amount));
+  const y = Math.max(200, Math.min(800, swipe.centerY * 1000));
+  swipe.path.setAttribute("d",
+    `M 0 0 H ${edge} C ${edge} ${y * 0.5} ${tip} ${y * 0.5} ${tip} ${y} ` +
+    `C ${tip} ${y + (1000 - y) * 0.5} ${edge} ${y + (1000 - y) * 0.5} ${edge} 1000 H 0 Z`);
+  swipe.row.style.setProperty("--swipe-percent", `${amount * 100}%`);
+}
+
+function animateSwipeFill(swipe, from, target) {
+  const { row } = swipe;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    clearSwipeFill(row);
+    return;
+  }
+  let position = from;
+  let velocity = 0;
+  let previousTime = null;
+  const tick = (time) => {
+    if (!row.isConnected) {
+      swipeFillAnimations.delete(row);
+      return;
+    }
+    const elapsed = previousTime === null ? 0 : Math.min((time - previousTime) / 1000, 0.032);
+    previousTime = time;
+    velocity += ((target - position) * 220 - velocity * 20) * elapsed;
+    position += velocity * elapsed;
+    drawSwipeFill(swipe, position);
+    if (Math.abs(position - target) < 0.001 && Math.abs(velocity) < 0.01) {
+      clearSwipeFill(row);
+    } else {
+      swipe.frame = requestAnimationFrame(tick);
+    }
+  };
+  swipeFillAnimations.set(row, swipe);
+  swipe.frame = requestAnimationFrame(tick);
+}
+
 function updateReorder(pointer, clientY) {
   pointer.lastY = clientY;
   const row = pointer.element;
@@ -853,12 +916,7 @@ function onPointerDown(event) {
   const row = event.target.closest(".practice-row");
   if (!row) return;
   if (event.target.closest(".manage-controls, .history-toggle, .completion-toggle, .inline-form")) return;
-  if (row.classList.contains("is-completion-settling")) {
-    row.classList.remove("is-completion-settling");
-    row.style.removeProperty("--settle-from");
-    row.style.removeProperty("--settle-to");
-    row.style.removeProperty("--settle-rebound");
-  }
+  clearSwipeFill(row);
   if (row.classList.contains("is-history-open")) {
     const glideFrame = historyGlideFrames.get(row);
     if (glideFrame) cancelAnimationFrame(glideFrame);
@@ -887,12 +945,14 @@ function onPointerDown(event) {
     return;
   }
   if (event.target.closest(".inline-history") && !event.target.closest(".practice-toggle")) return;
+  const bounds = row.getBoundingClientRect();
   activePointer = {
     kind: "practice",
     element: row,
     pointerId: event.pointerId,
     id: row.dataset.id,
-    width: row.getBoundingClientRect().width,
+    width: bounds.width,
+    centerY: (event.clientY - bounds.top) / bounds.height,
     startX: event.clientX,
     startY: event.clientY,
     deltaX: 0,
@@ -912,7 +972,10 @@ function onPointerMove(event) {
   if (kind === "completed-swipe") return;
   const deltaX = event.clientX - startX;
   const deltaY = event.clientY - startY;
-  if (Math.hypot(deltaX, deltaY) > 9) window.clearTimeout(activePointer.holdTimer);
+  if (Math.hypot(deltaX, deltaY) > 9) {
+    window.clearTimeout(activePointer.holdTimer);
+    if (kind === "practice") activePointer.moved = true;
+  }
   activePointer.deltaX = deltaX;
   activePointer.deltaY = deltaY;
   if (kind === "history-scroll") {
@@ -935,24 +998,35 @@ function onPointerMove(event) {
     }
     return;
   }
-  if (
-    (kind === "practice" && activePointer.moved) ||
-    (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1)
-  ) {
-    activePointer.moved = true;
-    element.classList.add("is-swiping");
-    if (kind === "date") {
-      elements.date.style.transform = `translateX(${Math.max(-56, Math.min(56, deltaX))}px)`;
-    } else {
-      const progress = Math.max(0, Math.min(1, -deltaX / activePointer.width));
-      const completed = element.classList.contains("is-complete");
-      const fill = completed ? 1 - progress : progress;
-      element.style.setProperty("--swipe-progress", fill);
-      if (progress >= 0.75) {
+  if (kind === "practice") {
+    if (activePointer.swipe || (deltaX > 9 && deltaX > Math.abs(deltaY) * 1.1)) {
+      const progress = Math.max(0, deltaX / activePointer.width);
+      if (!activePointer.swipe) {
+        activePointer.swipe = createSwipeFill(element, !element.classList.contains("is-complete"), activePointer.centerY);
+      }
+      activePointer.swipeProgress = Math.min(1, progress);
+      drawSwipeFill(activePointer.swipe, progress);
+      if (progress >= 0.6) {
         activePointer.kind = "completed-swipe";
-        commitCompletion(activePointer.id, viewedDateKey, fill);
+        const becomingComplete = !element.classList.contains("is-complete");
+        if (commitCompletion(activePointer.id)) {
+          const row = elements.list.querySelector(`[data-id="${CSS.escape(activePointer.id)}"]`);
+          row.classList.remove("just-toggled");
+          const swipe = createSwipeFill(row, becomingComplete, activePointer.centerY);
+          row.classList.add("is-swipe-settling");
+          drawSwipeFill(swipe, progress);
+          animateSwipeFill(swipe, progress, 1);
+        } else {
+          animateSwipeFill(activePointer.swipe, progress, 0);
+        }
       }
     }
+    return;
+  }
+  if (kind === "date" && Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
+    activePointer.moved = true;
+    element.classList.add("is-swiping");
+    elements.date.style.transform = `translateX(${Math.max(-56, Math.min(56, deltaX))}px)`;
   }
 }
 
@@ -963,7 +1037,7 @@ function onPointerUp(event) {
     if (activePointer.touchIdentifier === undefined) finishReorder(activePointer);
     return;
   }
-  const { kind, element, id, deltaX, deltaY, moved, velocityX, historyPull } = activePointer;
+  const { kind, element, id, deltaX, deltaY, moved, velocityX, historyPull, swipe, swipeProgress } = activePointer;
   activePointer = null;
   if (kind === "completed-swipe") {
     suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
@@ -974,26 +1048,13 @@ function onPointerUp(event) {
     element.style.removeProperty("--history-pull");
     if (moved) {
       suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
-      const maxScroll = element.scrollWidth - element.clientWidth;
-      const returnedToTitle =
-        deltaX < -40 &&
-        Math.abs(deltaX) > Math.abs(deltaY) * 1.2 &&
-        maxScroll - element.scrollLeft <= 2;
-      if (returnedToTitle) {
-        toggleInlineHistory(id);
-      } else if (!historyPull) {
-        glideHistory(element, -velocityX);
-      }
+      if (!historyPull) glideHistory(element, -velocityX);
     }
     return;
   }
   if (kind === "practice") {
-    element.classList.remove("is-swiping");
-    element.style.removeProperty("--swipe-progress");
+    if (swipe) animateSwipeFill(swipe, swipeProgress, 0);
     if (moved) suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
-    if (moved && deltaX >= 58 && Math.abs(deltaX) >= Math.abs(deltaY) * 1.2) {
-      toggleInlineHistory(id);
-    }
     return;
   }
   const target = elements.date;
@@ -1022,10 +1083,10 @@ window.addEventListener("pointercancel", (event) => {
     activePointer.element.classList.remove("is-swiping");
     if (activePointer.kind === "date") {
       elements.date.style.removeProperty("transform");
-    } else if (activePointer.kind === "practice") {
-      activePointer.element.style.removeProperty("--swipe-progress");
     } else if (activePointer.kind === "history-scroll") {
       activePointer.element.style.removeProperty("--history-pull");
+    } else if (activePointer.kind === "practice" && activePointer.swipe) {
+      animateSwipeFill(activePointer.swipe, activePointer.swipeProgress, 0);
     }
   }
   activePointer = null;
