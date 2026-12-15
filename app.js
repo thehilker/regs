@@ -1102,7 +1102,8 @@ function onPointerMove(event) {
       }
       if (event.cancelable) event.preventDefault();
       const overshoot = Math.max(0, deltaX - startScrollLeft);
-      activePointer.historyPull = 24 * (1 - Math.exp(-overshoot / 90));
+      const maxPull = Math.min(120, element.clientWidth * 0.35);
+      activePointer.historyPull = maxPull ? maxPull * (1 - Math.exp(-overshoot * 0.55 / maxPull)) : 0;
       element.scrollLeft = Math.max(0, Math.min(activePointer.maxScroll, startScrollLeft - deltaX));
       element.style.setProperty("--history-pull", `${activePointer.historyPull}px`);
     }

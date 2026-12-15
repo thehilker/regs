@@ -264,6 +264,34 @@ try {
     assert(!app().querySelector('[data-form="edit"]'), "History swipe opened the editor");
   });
 
+  await test("exposed history pulls visibly at its rightward boundary and scrolls back", async () => {
+    const win = frame.contentWindow;
+    click('.practice-row [data-action="history"]');
+    const row = app().querySelector(".practice-row");
+    const history = row.querySelector(".inline-history");
+    row.scrollLeft = 0;
+    row.setPointerCapture = () => {};
+    const pointer = (type, x) => new win.PointerEvent(type, {
+      bubbles: true, isPrimary: true, pointerId: 1, pointerType: "touch",
+      clientX: x, clientY: row.getBoundingClientRect().top + row.clientHeight / 2,
+    });
+    const square = row.querySelector(".day-square");
+    square.dispatchEvent(pointer("pointerdown", 0));
+    win.dispatchEvent(pointer("pointermove", 160));
+    const pull = parseFloat(row.style.getPropertyValue("--history-pull"));
+    assert(pull > 45 && pull < 160, "History boundary pull is too small or lacks resistance");
+    assert(Math.abs(history.getBoundingClientRect().left - row.getBoundingClientRect().left - pull) < 2, "History does not follow the pull");
+    win.dispatchEvent(pointer("pointerup", 160));
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    assert(Math.abs(history.getBoundingClientRect().left - row.getBoundingClientRect().left) < 2, "History did not spring back");
+    square.dispatchEvent(pointer("pointerdown", 100));
+    win.dispatchEvent(pointer("pointermove", 40));
+    assert(row.scrollLeft > 0, "Leftward drag did not scroll toward the title");
+    win.dispatchEvent(pointer("pointerup", 40));
+    square.click();
+    click('.practice-row [data-action="history"]');
+  });
+
   await test("history reveal remains draggable while it settles", async () => {
     const win = frame.contentWindow;
     const row = app().querySelector(".practice-row");
