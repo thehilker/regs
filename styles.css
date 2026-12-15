@@ -221,6 +221,11 @@ input:focus-visible {
   transition: none;
 }
 
+.practice-row.is-swipe-finishing::before,
+.practice-row.is-swipe-finishing .practice-title {
+  transition: none;
+}
+
 .swipe-fill {
   position: absolute;
   z-index: 0;
@@ -228,6 +233,7 @@ input:focus-visible {
   width: 100%;
   height: 100%;
   pointer-events: none;
+  transform: scaleX(-1);
 }
 
 .practice-row.is-editing::before {
@@ -246,6 +252,15 @@ input:focus-visible {
   align-items: center;
   gap: 18px;
   transition: transform 230ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.practice-row.is-history-preview .practice-main {
+  transform: translateX(var(--history-reveal-offset, 0px));
+  transition: none;
+}
+
+.practice-row.is-history-preview .manage-controls {
+  transform: translate(var(--history-reveal-offset, 0px), -50%);
 }
 
 .practice-toggle {
@@ -283,7 +298,7 @@ input:focus-visible {
 }
 
 .practice-row.is-swipe-preview .practice-title {
-  background: linear-gradient(to right, var(--swipe-title-incoming) var(--swipe-percent), var(--swipe-title-base) var(--swipe-percent));
+  background: linear-gradient(to left, var(--swipe-title-incoming) var(--swipe-percent), var(--swipe-title-base) var(--swipe-percent));
   background-repeat: no-repeat;
   background-size: var(--swipe-width) 100%;
   background-clip: text;
@@ -328,7 +343,7 @@ input:focus-visible {
   min-height: 0;
   flex: 0 0 auto;
   gap: 0;
-  padding: 0 0 0 8px;
+  padding: 0;
 }
 
 .practice-row.is-history-open .practice-title {
@@ -355,6 +370,7 @@ input:focus-visible {
 }
 
 .inline-history {
+  --history-gap: clamp(6px, 1vw, 12px);
   position: relative;
   z-index: 1;
   display: grid;
@@ -363,7 +379,18 @@ input:focus-visible {
   flex: 1;
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
-  gap: clamp(6px, 1vw, 12px);
+  gap: var(--history-gap);
+}
+
+.practice-row.is-history-preview > .inline-history {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  display: flex;
+  width: max-content;
+  height: 100%;
+  padding-right: var(--history-gap);
+  transform: translateX(var(--history-reveal-offset, 0px));
 }
 
 .practice-row.is-history-open .inline-history {
@@ -867,7 +894,7 @@ input:focus-visible {
 
 @media (max-width: 760px) {
   .inline-history {
-    gap: clamp(4px, 1vw, 8px);
+    --history-gap: clamp(4px, 1vw, 8px);
   }
 
   .history-strip {
@@ -913,7 +940,7 @@ input:focus-visible {
   }
 
   .inline-history {
-    gap: 4px;
+    --history-gap: 4px;
   }
 
   .history-strip {

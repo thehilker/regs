@@ -148,7 +148,7 @@ try {
     click('[data-action="cancel-add"]');
   });
 
-  await test("right swipe fills and toggles at 60 percent; left swipe does nothing", async () => {
+  await test("left swipe fills and toggles at 60 percent", async () => {
     const win = frame.contentWindow;
     const pointer = (type, x, y) => new win.PointerEvent(type, {
       bubbles: true, isPrimary: true, pointerId: 1, clientX: x, clientY: y,
@@ -167,31 +167,90 @@ try {
       assert(current.classList.contains("is-complete") === expected, "Completion changed at the wrong threshold");
       assert(!current.classList.contains("is-history-open"), "Swipe opened history");
       assert(current.querySelector(".practice-title").getBoundingClientRect().x === titleX, "Title moved during swipe");
-      if (fraction > 0) {
-        const fill = current.querySelector(".swipe-fill path");
-        assert(fill, "Liquid fill is missing");
-        const color = win.getComputedStyle(fill).fill;
-        assert(color === (expected === thresholdReached ? "rgb(255, 95, 31)" : "rgb(16, 17, 15)"), "Swipe fill has the wrong color");
-        assert(fill.getAttribute("d").includes(" C "), "Swipe fill has no curved edge");
-        assert(parseFloat(win.getComputedStyle(current.querySelector(".practice-title")).backgroundSize) === current.clientWidth, "Title colors do not align with the row");
-      } else {
-        assert(!current.querySelector(".swipe-fill"), "Left swipe displayed a fill");
-      }
+      const fill = current.querySelector(".swipe-fill path");
+      assert(fill, "Liquid fill is missing");
+      const color = win.getComputedStyle(fill).fill;
+      assert(color === (expected === thresholdReached ? "rgb(255, 95, 31)" : "rgb(16, 17, 15)"), "Swipe fill has the wrong color");
+      assert(fill.getAttribute("d").includes(" C "), "Swipe fill has no curved edge");
+      assert(parseFloat(win.getComputedStyle(current.querySelector(".practice-title")).backgroundSize) === current.clientWidth, "Title colors do not align with the row");
+      assert(win.getComputedStyle(fill.parentElement).transform === "matrix(-1, 0, 0, 1, 0, 0)", "Fill does not enter from the right");
+      assert(win.getComputedStyle(current.querySelector(".practice-title")).backgroundImage.includes("to left"), "Title colors do not follow the fill");
       if (!thresholdReached) assert(localStorage.getItem(key) === before, "Incomplete swipe changed saved data");
       win.dispatchEvent(pointer("pointerup", x + bounds.width * fraction, y));
       current.querySelector(".practice-toggle").click();
       assert(!app().querySelector('[data-form="edit"]'), "Swipe opened the editor");
     };
-    swipe(-0.9, false, false);
-    swipe(0.599, false, false);
+    swipe(-0.599, false, false);
     await new Promise((resolve) => setTimeout(resolve, 900));
     assert(!app().querySelector(".swipe-fill"), "Incomplete swipe did not spring back");
-    swipe(0.6, true, true);
-    swipe(-0.9, true, false);
-    swipe(0.599, true, false);
-    swipe(0.6, false, true);
+    swipe(-0.6, true, true);
+    swipe(-0.599, true, false);
+    swipe(-0.6, false, true);
     await new Promise((resolve) => setTimeout(resolve, 900));
     assert(!app().querySelector(".swipe-fill"), "Completed swipe did not settle");
+  });
+
+  await test("right swipe reveals history with a rubber-band finish", async () => {
+    const win = frame.contentWindow;
+    const row = app().querySelector(".practice-row");
+    const main = row.querySelector(".practice-main");
+    const bounds = row.getBoundingClientRect();
+    const y = bounds.top + bounds.height / 2;
+    const pointer = (type, x) => new win.PointerEvent(type, {
+      bubbles: true, isPrimary: true, pointerId: 1, clientX: x, clientY: y,
+    });
+    const before = localStorage.getItem(key);
+    const title = row.querySelector(".practice-toggle");
+    title.dispatchEvent(pointer("pointerdown", 0));
+    win.dispatchEvent(pointer("pointermove", 40));
+    assert(row.classList.contains("is-history-preview"), "History preview did not start");
+    assert(Math.abs(main.getBoundingClientRect().left - bounds.left - 40) < 1, "Content did not follow the drag");
+    assert(row.querySelector(".inline-history").inert, "Preview controls are prematurely interactive");
+    win.dispatchEvent(pointer("pointercancel", 40));
+    assert(!row.classList.contains("is-history-preview") && row.querySelector(".inline-history").hidden, "Cancelled preview remained open");
+
+    title.dispatchEvent(pointer("pointerdown", 0));
+    win.dispatchEvent(pointer("pointermove", 80));
+    const history = row.querySelector(".inline-history");
+    const width = history.getBoundingClientRect().width;
+    win.dispatchEvent(pointer("pointermove", width + 500));
+    const pulled = parseFloat(row.style.getPropertyValue("--history-reveal-offset"));
+    assert(pulled > width && pulled < width + 24, "End resistance is missing");
+    win.dispatchEvent(pointer("pointermove", 80));
+    win.dispatchEvent(pointer("pointerup", 80));
+    let maxOffset = 0;
+    let lastPreview;
+    const start = win.performance.now();
+    await new Promise((resolve) => {
+      const sample = (time) => {
+        if (row.isConnected) {
+          maxOffset = Math.max(maxOffset, parseFloat(row.style.getPropertyValue("--history-reveal-offset")) || 0);
+          lastPreview = {
+            strip: row.querySelector(".history-strip").getBoundingClientRect().left,
+            title: row.querySelector(".practice-title").getBoundingClientRect().left,
+          };
+        }
+        if (row.isConnected && time - start < 3000) win.requestAnimationFrame(sample);
+        else resolve();
+      };
+      win.requestAnimationFrame(sample);
+    });
+    const open = app().querySelector(".practice-row");
+    assert(open.classList.contains("is-history-open"), "History did not remain open");
+    assert(maxOffset > width, "History did not spring past its endpoint");
+    assert(Math.abs(open.querySelector(".history-strip").getBoundingClientRect().left - lastPreview.strip) < 2, "History jumped at the end");
+    assert(Math.abs(open.querySelector(".practice-title").getBoundingClientRect().left - lastPreview.title) < 2, "Title jumped at the end");
+    assert(open.querySelectorAll('[data-action="history-day"]').length >= 7, "History squares are missing");
+    assert(open.querySelector(".inline-stats"), "History stats are missing");
+    assert(localStorage.getItem(key) === before, "History swipe changed saved data");
+    open.scrollLeft = open.scrollWidth;
+    open.setPointerCapture = () => {};
+    open.querySelector(".inline-history").dispatchEvent(pointer("pointerdown", 0));
+    win.dispatchEvent(pointer("pointermove", -60));
+    win.dispatchEvent(pointer("pointerup", -60));
+    assert(!app().querySelector(".practice-row").classList.contains("is-history-open"), "Returning to the title did not close history");
+    app().querySelector(".practice-row .practice-toggle").click();
+    assert(!app().querySelector('[data-form="edit"]'), "History swipe opened the editor");
   });
 
   await test("cancelled and failed swipes do not change completion", async () => {
@@ -203,8 +262,8 @@ try {
     });
     const before = localStorage.getItem(key);
     row.querySelector(".practice-toggle").dispatchEvent(pointer("pointerdown", 0));
-    win.dispatchEvent(pointer("pointermove", bounds.width * 0.4));
-    win.dispatchEvent(pointer("pointercancel", bounds.width * 0.4));
+    win.dispatchEvent(pointer("pointermove", -bounds.width * 0.4));
+    win.dispatchEvent(pointer("pointercancel", -bounds.width * 0.4));
     assert(!row.classList.contains("is-complete") && localStorage.getItem(key) === before, "Cancelled swipe changed completion");
     await new Promise((resolve) => setTimeout(resolve, 900));
     assert(!row.querySelector(".swipe-fill"), "Cancelled swipe did not spring back");
@@ -213,13 +272,47 @@ try {
     try {
       storage.setItem = () => { throw new Error("Storage unavailable"); };
       row.querySelector(".practice-toggle").dispatchEvent(pointer("pointerdown", 0));
-      win.dispatchEvent(pointer("pointermove", bounds.width * 0.6));
-      win.dispatchEvent(pointer("pointerup", bounds.width * 0.6));
+      win.dispatchEvent(pointer("pointermove", -bounds.width * 0.6));
+      win.dispatchEvent(pointer("pointerup", -bounds.width * 0.6));
       row.querySelector(".practice-toggle").click();
       assert(!row.classList.contains("is-complete"), "Failed save changed completion");
       assert(localStorage.getItem(key) === before, "Failed save changed saved data");
     } finally {
       storage.setItem = original;
+    }
+  });
+
+  await test("swipe handoff keeps the final background and title visible", async () => {
+    const win = frame.contentWindow;
+    for (const completed of [true, false]) {
+      const row = app().querySelector(".practice-row");
+      const bounds = row.getBoundingClientRect();
+      const pointer = (type, x) => new win.PointerEvent(type, {
+        bubbles: true, isPrimary: true, pointerId: 1, clientX: x, clientY: bounds.top + bounds.height / 2,
+      });
+      row.querySelector(".practice-toggle").dispatchEvent(pointer("pointerdown", 0));
+      win.dispatchEvent(pointer("pointermove", -bounds.width * 0.6));
+      win.dispatchEvent(pointer("pointerup", -bounds.width * 0.6));
+      const current = app().querySelector(".practice-row");
+      current.querySelector(".practice-toggle").click();
+      const samples = [];
+      const start = win.performance.now();
+      await new Promise((resolve) => {
+        const sample = (time) => {
+          if (!current.querySelector(".swipe-fill")) {
+            const background = new win.DOMMatrixReadOnly(win.getComputedStyle(current, "::before").transform).a;
+            const title = win.getComputedStyle(current.querySelector(".practice-title")).color;
+            samples.push({ background, title });
+          }
+          if (time - start < 1100) win.requestAnimationFrame(sample);
+          else resolve();
+        };
+        win.requestAnimationFrame(sample);
+      });
+      assert(samples.length > 1, "Swipe did not finish");
+      assert(samples.every(({ background }) => Math.abs(background - Number(completed)) < 0.001), "Background flickered after the liquid fill");
+      const expectedTitle = completed ? "rgb(16, 17, 15)" : "rgb(232, 233, 223)";
+      assert(samples.every(({ title }) => title === expectedTitle), "Title flickered after the liquid fill");
     }
   });
 
