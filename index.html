@@ -47,25 +47,6 @@
 
           <ol class="practice-list" aria-label="Daily practices"></ol>
 
-          <div class="empty-state" hidden>
-            <p>A little space for what matters to you.</p>
-            <button class="text-button" type="button" data-action="add">
-              Add your first practice <span aria-hidden="true">↗</span>
-            </button>
-          </div>
-
-          <footer class="list-footer">
-            <div class="list-footer-actions">
-              <button class="add-button" type="button" data-action="add">
-                <span class="add-mark" aria-hidden="true">+</span>
-                <span>Add a practice</span>
-              </button>
-              <button class="text-button manage-toggle" type="button" data-action="manage">
-                Edit list
-              </button>
-            </div>
-            <p class="gesture-hint">SWIPE LEFT TO MARK · RIGHT FOR HISTORY</p>
-          </footer>
         </section>
 
         <section class="statistics-view" aria-labelledby="stats-title" hidden>
@@ -109,28 +90,6 @@
 
       <div class="toast" role="status" aria-live="polite"></div>
 
-      <dialog class="practice-dialog" aria-labelledby="dialog-title">
-        <form class="practice-form">
-          <p class="eyebrow">MAKE IT YOURS</p>
-          <h2 id="dialog-title">A daily practice</h2>
-          <label for="practice-name">What do you want to return to?</label>
-          <input
-            id="practice-name"
-            name="name"
-            type="text"
-            maxlength="32"
-            autocomplete="off"
-            placeholder="For example, read"
-            required
-          />
-          <div class="dialog-actions">
-            <button class="text-button cancel-button" type="button" data-action="cancel">
-              Cancel
-            </button>
-            <button class="save-button" type="submit">Keep this practice <span>↗</span></button>
-          </div>
-        </form>
-      </dialog>
     </div>
     <script type="module" src="/app.js"></script>
   </body>

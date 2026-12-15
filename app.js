@@ -8,9 +8,6 @@ const elements = {
   previousDay: document.querySelector('[data-action="previous-day"]'),
   nextDay: document.querySelector('[data-action="next-day"]'),
   list: document.querySelector(".practice-list"),
-  emptyState: document.querySelector(".empty-state"),
-  listFooter: document.querySelector(".list-footer"),
-  manageToggle: document.querySelector(".manage-toggle"),
   dailyView: document.querySelector(".daily-view"),
   statsView: document.querySelector(".statistics-view"),
   statsTitle: document.querySelector(".stats-title"),
@@ -19,10 +16,6 @@ const elements = {
   summaryTotal: document.querySelector(".summary-total"),
   summaryRate: document.querySelector(".summary-rate"),
   statsFootnote: document.querySelector(".stats-footnote"),
-  dialog: document.querySelector(".practice-dialog"),
-  form: document.querySelector(".practice-form"),
-  input: document.querySelector("#practice-name"),
-  dialogTitle: document.querySelector("#dialog-title"),
   toast: document.querySelector(".toast"),
 };
 
@@ -30,14 +23,16 @@ let storageReadFailed = false;
 let state = loadState();
 let todayKey = localDateKey();
 let viewedDateKey = todayKey;
-let manageMode = false;
 let expandedHistoryId = null;
 let currentPracticeId = null;
+let addDraft = null;
+let editDraft = null;
 let currentRange = "30";
 let activePointer = null;
 let suppressedSwipeClick = null;
 let toastTimeout = 0;
 const historyGlideFrames = new WeakMap();
+const historyBounceAnimations = new WeakMap();
 
 function localDateKey(date = new Date()) {
   const year = date.getFullYear();
@@ -285,8 +280,6 @@ function moveViewedDate(amount) {
 function svgIcon(name) {
   const icons = {
     check: '<path d="m4 8 3 3 6-7" />',
-    edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L9 17l-4 1 1-4Z" />',
-    trash: '<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" />',
   };
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
 }
@@ -301,19 +294,63 @@ function actionButton(action, label, icon, className = "") {
   return button;
 }
 
+function renderPracticeForm(draft, practice = null) {
+  const form = document.createElement("form");
+  form.className = "inline-form";
+  form.dataset.form = practice ? "edit" : "add";
+  const input = document.createElement("input");
+  input.name = "title";
+  input.type = "text";
+  input.maxLength = 20;
+  input.required = true;
+  input.autocomplete = "off";
+  input.placeholder = "Name your practice";
+  input.value = draft.value;
+  input.setAttribute("aria-label", practice ? `Title for ${practice.title}` : "New practice title");
+  const counter = document.createElement("span");
+  counter.className = "character-count";
+  counter.id = practice ? "edit-title-count" : "add-title-count";
+  counter.textContent = `${draft.value.length} / 20`;
+  input.setAttribute("aria-describedby", counter.id);
+  const field = document.createElement("div");
+  field.className = "inline-form-field";
+  field.append(input, counter);
+  const actions = document.createElement("div");
+  actions.className = "inline-form-actions";
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "save-button";
+  submit.textContent = practice ? "Save" : "Add item";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "text-button";
+  cancel.dataset.action = practice ? "cancel-edit" : "cancel-add";
+  cancel.textContent = "Cancel";
+  actions.append(submit, cancel);
+  if (practice) {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "text-button inline-delete";
+    remove.dataset.action = "delete";
+    remove.textContent = "Delete";
+    actions.append(remove);
+  }
+  form.append(field, actions);
+  return form;
+}
+
 function renderList() {
+  if (activePointer?.kind === "reorder") {
+    cancelAnimationFrame(activePointer.scrollFrame);
+    suppressedSwipeClick = { practiceId: activePointer.id, expiresAt: Date.now() + 400 };
+    activePointer = null;
+  }
   const practices = orderedPractices();
   const previousHistoryRow = expandedHistoryId
     ? elements.list.querySelector(`[data-id="${CSS.escape(expandedHistoryId)}"]`)
     : null;
   const previousHistoryScrollLeft = previousHistoryRow?.scrollLeft ?? null;
   elements.list.replaceChildren();
-  elements.emptyState.hidden = practices.length !== 0;
-  elements.list.hidden = practices.length === 0;
-  elements.listFooter.hidden = practices.length === 0;
-  elements.shell.classList.toggle("is-managing", manageMode);
-  elements.manageToggle.textContent = manageMode ? "Done" : "Edit list";
-  elements.manageToggle.setAttribute("aria-pressed", String(manageMode));
 
   for (const [index, practice] of practices.entries()) {
     const completed = isComplete(practice);
@@ -322,20 +359,25 @@ function renderList() {
     item.className = `practice-row${completed ? " is-complete" : ""}${historyExpanded ? " is-history-open" : ""}`;
     item.dataset.id = practice.id;
 
+    if (editDraft?.id === practice.id) {
+      item.classList.remove("is-history-open");
+      item.classList.add("is-editing");
+      item.append(renderPracticeForm(editDraft, practice));
+      elements.list.append(item);
+      continue;
+    }
+
     const main = document.createElement("div");
     main.className = "practice-main";
 
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "practice-toggle";
-    toggle.dataset.action = "complete";
+    toggle.dataset.action = "rename";
     toggle.setAttribute(
       "aria-label",
-      completed
-        ? `Undo ${practice.title} for ${elements.date.textContent}`
-        : `Mark ${practice.title} complete for ${elements.date.textContent}`,
+      `Edit ${practice.title}, ${completed ? "completed" : "not completed"} for ${elements.date.textContent}`,
     );
-    toggle.setAttribute("aria-pressed", String(completed));
     const title = document.createElement("span");
     title.className = "practice-title";
     title.textContent = practice.title;
@@ -344,6 +386,17 @@ function renderList() {
     mark.innerHTML = svgIcon("check");
     mark.setAttribute("aria-hidden", "true");
     toggle.append(title, mark);
+
+    const completionButton = document.createElement("button");
+    completionButton.type = "button";
+    completionButton.className = "completion-toggle";
+    completionButton.dataset.action = "complete";
+    completionButton.textContent = completed ? "Undo" : "Mark done";
+    completionButton.setAttribute(
+      "aria-label",
+      `${completed ? "Undo" : "Mark"} ${practice.title} ${completed ? "for" : "complete for"} ${elements.date.textContent}`,
+    );
+    completionButton.setAttribute("aria-pressed", String(completed));
 
     const historyButton = document.createElement("button");
     historyButton.type = "button";
@@ -365,7 +418,7 @@ function renderList() {
     } else {
       main.append(toggle);
     }
-    main.append(history, historyButton);
+    main.append(history, completionButton, historyButton);
 
     const management = document.createElement("div");
     management.className = "manage-controls";
@@ -373,16 +426,25 @@ function renderList() {
     const down = actionButton("down", `Move ${practice.title} down`, "↓");
     up.disabled = index === 0;
     down.disabled = index === practices.length - 1;
-    management.append(
-      up,
-      down,
-      actionButton("rename", `Rename ${practice.title}`, svgIcon("edit")),
-      actionButton("delete", `Delete ${practice.title}`, svgIcon("trash"), "delete-button"),
-    );
+    management.append(up, down);
 
     item.append(main, management);
     elements.list.append(item);
   }
+
+  const addRow = document.createElement("li");
+  addRow.className = "add-row";
+  if (addDraft) {
+    addRow.append(renderPracticeForm(addDraft));
+  } else {
+    const addButton = document.createElement("button");
+    addButton.type = "button";
+    addButton.className = "add-row-button";
+    addButton.dataset.action = "add";
+    addButton.innerHTML = '<span class="add-mark" aria-hidden="true">+</span><span>Add</span>';
+    addRow.append(addButton);
+  }
+  elements.list.append(addRow);
 
   if (expandedHistoryId && previousHistoryScrollLeft !== null) {
     const row = elements.list.querySelector(`[data-id="${CSS.escape(expandedHistoryId)}"]`);
@@ -401,45 +463,22 @@ function commitCompletion(practiceId, day = viewedDateKey, swipeProgress = null)
   const row = elements.list.querySelector(`[data-id="${CSS.escape(practiceId)}"]`);
   if (row) {
     if (swipeProgress !== null) {
-      row.style.setProperty("--swipe-progress", swipeProgress);
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => row.style.removeProperty("--swipe-progress"));
+      row.style.setProperty("--settle-from", swipeProgress);
+      row.style.setProperty("--settle-to", completed ? 0 : 1);
+      row.style.setProperty("--settle-rebound", completed ? 0.04 : 0.96);
+      row.classList.add("is-completion-settling");
+      row.addEventListener("animationend", (event) => {
+        if (event.pseudoElement !== "::before") return;
+        row.classList.remove("is-completion-settling");
+        row.style.removeProperty("--settle-from");
+        row.style.removeProperty("--settle-to");
+        row.style.removeProperty("--settle-rebound");
       });
     } else {
       row.classList.add("just-toggled");
       window.setTimeout(() => row.classList.remove("just-toggled"), 340);
     }
   }
-}
-
-function openDialog(practice = null) {
-  currentPracticeId = practice?.id ?? null;
-  elements.dialogTitle.textContent = practice ? "A practice to keep" : "A daily practice";
-  elements.input.value = practice?.title ?? "";
-  elements.dialog.showModal();
-  requestAnimationFrame(() => elements.input.focus());
-}
-
-function savePractice(name) {
-  const title = name.trim();
-  if (!title) return;
-  if (currentPracticeId) {
-    const practice = state.practices.find((item) => item.id === currentPracticeId);
-    if (!practice) {
-      showToast("That practice is no longer here.");
-      return;
-    }
-    practice.title = title;
-  } else {
-    state.practices.push({
-      id: createId(),
-      title,
-      order: state.practices.length,
-      createdAt: new Date().toISOString(),
-    });
-  }
-  persist();
-  renderList();
 }
 
 function reorderPractice(practiceId, direction) {
@@ -453,6 +492,9 @@ function reorderPractice(practiceId, direction) {
   });
   persist();
   renderList();
+  const row = elements.list.querySelector(`[data-id="${CSS.escape(practiceId)}"]`);
+  const button = row?.querySelector(`[data-action="${direction < 0 ? "up" : "down"}"]`);
+  (button?.disabled ? row.querySelector(".practice-toggle") : button)?.focus({ preventScroll: true });
 }
 
 function deletePractice(practiceId) {
@@ -463,13 +505,15 @@ function deletePractice(practiceId) {
   );
   if (!confirmed) return;
   if (expandedHistoryId === practiceId) expandedHistoryId = null;
+  if (editDraft?.id === practiceId) editDraft = null;
   state.practices = state.practices.filter((item) => item.id !== practiceId);
   delete state.completions[practiceId];
-  state.practices.forEach((item, order) => {
+  orderedPractices().forEach((item, order) => {
     item.order = order;
   });
   persist();
   renderList();
+  return true;
 }
 
 function openStatistics(practiceId) {
@@ -640,10 +684,83 @@ function glideHistory(row, velocity) {
       historyGlideFrames.set(row, requestAnimationFrame(tick));
     } else {
       historyGlideFrames.delete(row);
+      if (row.scrollLeft <= 0 && speed < -0.02 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const distance = Math.min(18, -speed * 14);
+        const animation = row.querySelector(".inline-history").animate(
+          [
+            { transform: "translateX(0)" },
+            { transform: `translateX(${distance}px)`, offset: 0.35 },
+            { transform: "translateX(0)" },
+          ],
+          { duration: 360, easing: "ease-out" },
+        );
+        historyBounceAnimations.set(row, animation);
+        animation.onfinish = () => historyBounceAnimations.delete(row);
+      }
     }
   };
 
   historyGlideFrames.set(row, requestAnimationFrame(tick));
+}
+
+function updateReorder(pointer, clientY) {
+  pointer.lastY = clientY;
+  const row = pointer.element;
+  const rows = [...elements.list.querySelectorAll(".practice-row:not(.is-reordering)")];
+  const next = rows.find((item) => {
+    const bounds = item.getBoundingClientRect();
+    return clientY < bounds.top + bounds.height / 2;
+  });
+  if (next !== row.nextElementSibling) elements.list.insertBefore(row, next ?? elements.list.querySelector(".add-row"));
+  const top = row.getBoundingClientRect().top - pointer.reorderOffset;
+  pointer.reorderOffset = clientY - pointer.grabOffset - top;
+  row.style.setProperty("--reorder-offset", `${pointer.reorderOffset}px`);
+}
+
+function scrollReorder(pointer) {
+  if (activePointer !== pointer || pointer.kind !== "reorder") return;
+  const edge = 60;
+  const distance = pointer.lastY < edge
+    ? pointer.lastY - edge
+    : Math.max(0, pointer.lastY - (window.innerHeight - edge));
+  const bounds = elements.list.getBoundingClientRect();
+  const canScroll = distance < 0 ? bounds.top < edge : bounds.bottom > window.innerHeight - edge;
+  if (distance && canScroll) {
+    window.scrollBy(0, Math.max(-12, Math.min(12, distance / 4)));
+    updateReorder(pointer, pointer.lastY);
+  }
+  pointer.scrollFrame = requestAnimationFrame(() => scrollReorder(pointer));
+}
+
+function finishReorder(pointer, cancelled = false) {
+  cancelAnimationFrame(pointer.scrollFrame);
+  pointer.element.classList.remove("is-reordering");
+  pointer.element.style.removeProperty("--reorder-offset");
+  suppressedSwipeClick = { practiceId: pointer.id, expiresAt: Date.now() + 400 };
+  if (!cancelled) {
+    const order = new Map(
+      [...elements.list.querySelectorAll(".practice-row")].map((row, index) => [row.dataset.id, index]),
+    );
+    state.practices.forEach((practice) => {
+      practice.order = order.get(practice.id);
+    });
+    persist();
+  }
+  activePointer = null;
+  renderList();
+}
+
+function startReorderTimer(pointer, event) {
+  pointer.holdTimer = window.setTimeout(() => {
+    if (activePointer !== pointer || !pointer.element.isConnected) return;
+    pointer.kind = "reorder";
+    pointer.lastY = pointer.startY;
+    pointer.grabOffset = pointer.startY - pointer.element.getBoundingClientRect().top;
+    pointer.reorderOffset = 0;
+    pointer.element.classList.add("is-reordering");
+    if (pointer.element.setPointerCapture) pointer.element.setPointerCapture(event.pointerId);
+    pointer.scrollFrame = requestAnimationFrame(() => scrollReorder(pointer));
+  }, 500);
 }
 
 function onActionClick(event) {
@@ -663,13 +780,16 @@ function onActionClick(event) {
   const row = target.closest(".practice-row");
   const practiceId = row?.dataset.id;
 
-  if (action === "manage") {
-    manageMode = !manageMode;
+  if (action === "add") {
+    addDraft = { value: "" };
     renderList();
-  } else if (action === "add") {
-    openDialog();
+    elements.list.querySelector('[data-form="add"] input').focus();
   } else if (action === "complete" && practiceId) {
     commitCompletion(practiceId);
+    if (event.detail === 0) {
+      elements.list.querySelector(`[data-id="${CSS.escape(practiceId)}"] .completion-toggle`)
+        ?.focus({ preventScroll: true });
+    }
   } else if (action === "history-day" && practiceId && target.dataset.date) {
     commitCompletion(practiceId, target.dataset.date);
   } else if (action === "history" && practiceId) {
@@ -680,17 +800,33 @@ function onActionClick(event) {
     openStatistics(practiceId);
   } else if (action === "rename" && practiceId) {
     const practice = state.practices.find((item) => item.id === practiceId);
-    if (practice) openDialog(practice);
+    if (practice) {
+      editDraft = { id: practiceId, value: practice.title };
+      renderList();
+      elements.list.querySelector('[data-form="edit"] input').focus();
+    }
+  } else if (action === "cancel-add") {
+    addDraft = null;
+    renderList();
+    elements.list.querySelector('[data-action="add"]').focus();
+  } else if (action === "cancel-edit") {
+    editDraft = null;
+    renderList();
+    elements.list.querySelector(`[data-id="${CSS.escape(practiceId)}"] .practice-toggle`)?.focus();
   } else if (action === "up" && practiceId) {
     reorderPractice(practiceId, -1);
   } else if (action === "down" && practiceId) {
     reorderPractice(practiceId, 1);
   } else if (action === "delete" && practiceId) {
-    deletePractice(practiceId);
+    const index = orderedPractices().findIndex((practice) => practice.id === practiceId);
+    if (deletePractice(practiceId)) {
+      const rows = elements.list.querySelectorAll(".practice-row");
+      const next = rows[Math.min(index, rows.length - 1)];
+      (next?.querySelector(".practice-toggle") ?? elements.list.querySelector('[data-action="add"]')
+        ?? elements.list.querySelector('[data-form="add"] input'))?.focus();
+    }
   } else if (action === "back") {
     showDailyView();
-  } else if (action === "cancel") {
-    elements.dialog.close();
   } else if (action === "previous-day") {
     moveViewedDate(-1);
   } else if (action === "next-day") {
@@ -699,12 +835,13 @@ function onActionClick(event) {
 }
 
 function onPointerDown(event) {
-  if (event.button > 0) return;
+  if (event.button > 0 || !event.isPrimary || activePointer) return;
   const dateNavigation = event.target.closest(".date-navigation");
   if (dateNavigation && !event.target.closest(".date-step")) {
     activePointer = {
       kind: "date",
       element: dateNavigation,
+      pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       deltaX: 0,
@@ -715,32 +852,45 @@ function onPointerDown(event) {
   }
   const row = event.target.closest(".practice-row");
   if (!row) return;
-  if (event.target.closest(".manage-controls, .history-toggle")) return;
+  if (event.target.closest(".manage-controls, .history-toggle, .completion-toggle, .inline-form")) return;
+  if (row.classList.contains("is-completion-settling")) {
+    row.classList.remove("is-completion-settling");
+    row.style.removeProperty("--settle-from");
+    row.style.removeProperty("--settle-to");
+    row.style.removeProperty("--settle-rebound");
+  }
   if (row.classList.contains("is-history-open")) {
     const glideFrame = historyGlideFrames.get(row);
     if (glideFrame) cancelAnimationFrame(glideFrame);
     historyGlideFrames.delete(row);
+    historyBounceAnimations.get(row)?.cancel();
+    historyBounceAnimations.delete(row);
     activePointer = {
       kind: "history-scroll",
       element: row,
+      pointerId: event.pointerId,
       id: row.dataset.id,
       startX: event.clientX,
       startY: event.clientY,
       lastX: event.clientX,
       lastTime: event.timeStamp,
       startScrollLeft: row.scrollLeft,
+      maxScroll: row.scrollWidth - row.clientWidth,
+      historyPull: 0,
       velocityX: 0,
       deltaX: 0,
       deltaY: 0,
       moved: false,
       captured: false,
     };
+    if (event.target.closest(".practice-toggle")) startReorderTimer(activePointer, event);
     return;
   }
   if (event.target.closest(".inline-history") && !event.target.closest(".practice-toggle")) return;
   activePointer = {
     kind: "practice",
     element: row,
+    pointerId: event.pointerId,
     id: row.dataset.id,
     width: row.getBoundingClientRect().width,
     startX: event.clientX,
@@ -749,14 +899,20 @@ function onPointerDown(event) {
     deltaY: 0,
     moved: false,
   };
+  if (event.target.closest(".practice-toggle")) startReorderTimer(activePointer, event);
 }
 
 function onPointerMove(event) {
-  if (!activePointer) return;
+  if (!activePointer || event.pointerId !== activePointer.pointerId) return;
+  if (activePointer.kind === "reorder") {
+    updateReorder(activePointer, event.clientY);
+    return;
+  }
   const { element, kind, startX, startY, startScrollLeft } = activePointer;
   if (kind === "completed-swipe") return;
   const deltaX = event.clientX - startX;
   const deltaY = event.clientY - startY;
+  if (Math.hypot(deltaX, deltaY) > 9) window.clearTimeout(activePointer.holdTimer);
   activePointer.deltaX = deltaX;
   activePointer.deltaY = deltaY;
   if (kind === "history-scroll") {
@@ -764,7 +920,7 @@ function onPointerMove(event) {
     activePointer.velocityX = (event.clientX - activePointer.lastX) / elapsed;
     activePointer.lastX = event.clientX;
     activePointer.lastTime = event.timeStamp;
-    if (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
+    if (activePointer.moved || (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1)) {
       activePointer.moved = true;
       element.classList.add("is-swiping");
       if (!activePointer.captured && element.setPointerCapture) {
@@ -772,8 +928,10 @@ function onPointerMove(event) {
         activePointer.captured = true;
       }
       if (event.cancelable) event.preventDefault();
-      const maxScroll = element.scrollWidth - element.clientWidth;
-      element.scrollLeft = Math.max(0, Math.min(maxScroll, startScrollLeft - deltaX));
+      const overshoot = Math.max(0, deltaX - startScrollLeft);
+      activePointer.historyPull = 24 * (1 - Math.exp(-overshoot / 90));
+      element.scrollLeft = Math.max(0, Math.min(activePointer.maxScroll, startScrollLeft - deltaX));
+      element.style.setProperty("--history-pull", `${activePointer.historyPull}px`);
     }
     return;
   }
@@ -785,20 +943,27 @@ function onPointerMove(event) {
     element.classList.add("is-swiping");
     if (kind === "date") {
       elements.date.style.transform = `translateX(${Math.max(-56, Math.min(56, deltaX))}px)`;
-    } else if (!element.classList.contains("is-complete")) {
+    } else {
       const progress = Math.max(0, Math.min(1, -deltaX / activePointer.width));
-      element.style.setProperty("--swipe-progress", progress);
+      const completed = element.classList.contains("is-complete");
+      const fill = completed ? 1 - progress : progress;
+      element.style.setProperty("--swipe-progress", fill);
       if (progress >= 0.75) {
         activePointer.kind = "completed-swipe";
-        commitCompletion(activePointer.id, viewedDateKey, progress);
+        commitCompletion(activePointer.id, viewedDateKey, fill);
       }
     }
   }
 }
 
-function onPointerUp() {
-  if (!activePointer) return;
-  const { kind, element, id, deltaX, deltaY, moved, velocityX } = activePointer;
+function onPointerUp(event) {
+  if (!activePointer || event.pointerId !== activePointer.pointerId) return;
+  window.clearTimeout(activePointer.holdTimer);
+  if (activePointer.kind === "reorder") {
+    if (activePointer.touchIdentifier === undefined) finishReorder(activePointer);
+    return;
+  }
+  const { kind, element, id, deltaX, deltaY, moved, velocityX, historyPull } = activePointer;
   activePointer = null;
   if (kind === "completed-swipe") {
     suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
@@ -806,6 +971,7 @@ function onPointerUp() {
   }
   if (kind === "history-scroll") {
     element.classList.remove("is-swiping");
+    element.style.removeProperty("--history-pull");
     if (moved) {
       suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
       const maxScroll = element.scrollWidth - element.clientWidth;
@@ -815,7 +981,7 @@ function onPointerUp() {
         maxScroll - element.scrollLeft <= 2;
       if (returnedToTitle) {
         toggleInlineHistory(id);
-      } else {
+      } else if (!historyPull) {
         glideHistory(element, -velocityX);
       }
     }
@@ -845,22 +1011,101 @@ elements.shell.addEventListener("click", onActionClick);
 elements.shell.addEventListener("pointerdown", onPointerDown);
 window.addEventListener("pointermove", onPointerMove);
 window.addEventListener("pointerup", onPointerUp);
-window.addEventListener("pointercancel", () => {
+window.addEventListener("pointercancel", (event) => {
+  if (!activePointer || event.pointerId !== activePointer.pointerId) return;
   if (activePointer) {
+    window.clearTimeout(activePointer.holdTimer);
+    if (activePointer.kind === "reorder") {
+      if (activePointer.touchIdentifier === undefined) finishReorder(activePointer, true);
+      return;
+    }
     activePointer.element.classList.remove("is-swiping");
     if (activePointer.kind === "date") {
       elements.date.style.removeProperty("transform");
     } else if (activePointer.kind === "practice") {
       activePointer.element.style.removeProperty("--swipe-progress");
+    } else if (activePointer.kind === "history-scroll") {
+      activePointer.element.style.removeProperty("--history-pull");
     }
   }
   activePointer = null;
 });
+elements.list.addEventListener("touchstart", (event) => {
+  if (activePointer?.holdTimer && activePointer.touchIdentifier === undefined && event.changedTouches.length === 1) {
+    activePointer.touchIdentifier = event.changedTouches[0].identifier;
+  }
+}, { passive: true });
+window.addEventListener("touchmove", (event) => {
+  if (activePointer?.kind !== "reorder" || activePointer.touchIdentifier === undefined) return;
+  const touch = [...event.changedTouches].find((item) => item.identifier === activePointer.touchIdentifier);
+  if (!touch) return;
+  if (event.cancelable) event.preventDefault();
+  updateReorder(activePointer, touch.clientY);
+}, { passive: false });
+window.addEventListener("touchend", (event) => {
+  if (activePointer?.kind !== "reorder") return;
+  if ([...event.changedTouches].some((touch) => touch.identifier === activePointer.touchIdentifier)) {
+    finishReorder(activePointer);
+  }
+});
+window.addEventListener("touchcancel", (event) => {
+  if (activePointer?.kind !== "reorder") return;
+  if ([...event.changedTouches].some((touch) => touch.identifier === activePointer.touchIdentifier)) {
+    finishReorder(activePointer, true);
+  }
+});
+elements.list.addEventListener("contextmenu", (event) => {
+  if (activePointer?.kind === "reorder") event.preventDefault();
+});
 
-elements.form.addEventListener("submit", (event) => {
+elements.list.addEventListener("input", (event) => {
+  const form = event.target.closest(".inline-form");
+  if (!form || event.target.name !== "title") return;
+  const draft = form.dataset.form === "add" ? addDraft : editDraft;
+  if (!draft) return;
+  draft.value = event.target.value;
+  event.target.setCustomValidity("");
+  form.querySelector(".character-count").textContent = `${draft.value.length} / 20`;
+});
+
+elements.list.addEventListener("submit", (event) => {
+  const form = event.target.closest(".inline-form");
+  if (!form) return;
   event.preventDefault();
-  savePractice(elements.input.value);
-  elements.dialog.close();
+  const input = form.elements.title;
+  const title = input.value.trim();
+  if (!title || input.value.length > 20) {
+    input.setCustomValidity(!title ? "Enter a title." : "Use 20 characters or fewer.");
+    input.reportValidity();
+    return;
+  }
+  input.setCustomValidity("");
+  if (form.dataset.form === "add") {
+    const practice = { id: createId(), title, order: state.practices.length, createdAt: new Date().toISOString() };
+    state.practices.push(practice);
+    if (!persist()) {
+      state.practices.pop();
+      return;
+    }
+    addDraft.value = "";
+    renderList();
+    elements.list.querySelector('[data-form="add"] input').focus();
+  } else {
+    const practice = state.practices.find((item) => item.id === editDraft?.id);
+    if (!practice) {
+      showToast("That practice is no longer here.");
+      return;
+    }
+    const previousTitle = practice.title;
+    practice.title = title;
+    if (!persist()) {
+      practice.title = previousTitle;
+      return;
+    }
+    editDraft = null;
+    renderList();
+    elements.list.querySelector(`[data-id="${CSS.escape(practice.id)}"] .practice-toggle`)?.focus();
+  }
 });
 
 document.querySelector(".range-picker").addEventListener("click", (event) => {
@@ -868,10 +1113,6 @@ document.querySelector(".range-picker").addEventListener("click", (event) => {
   if (!button) return;
   currentRange = button.dataset.range;
   renderStatistics();
-});
-
-elements.dialog.addEventListener("click", (event) => {
-  if (event.target === elements.dialog) elements.dialog.close();
 });
 
 window.addEventListener("storage", (event) => {
