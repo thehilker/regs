@@ -6,6 +6,7 @@
   --dim: #55574f;
   --line: #292b26;
   --accent: #c9ef77;
+  --complete: #ff5f1f;
   --display: "Tilt Warp", Impact, sans-serif;
   --sans: "DM Sans", sans-serif;
   font-family: var(--sans);
@@ -188,20 +189,18 @@ input:focus-visible {
   position: absolute;
   z-index: 0;
   inset: 0;
-  background: var(--accent);
+  background: var(--complete);
   content: "";
-  opacity: 0;
-  transform: scaleX(0.82);
-  transform-origin: left center;
-  transition: opacity 260ms ease, transform 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: scaleX(var(--swipe-progress, 0));
+  transform-origin: right center;
+  transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .practice-row.is-complete::before {
-  opacity: 0.055;
-  transform: scaleX(1);
+  transform: scaleX(var(--swipe-progress, 1));
 }
 
-.practice-row.is-swiping .practice-title {
+.practice-row.is-swiping::before {
   transition: none;
 }
 
@@ -248,7 +247,7 @@ input:focus-visible {
 }
 
 .practice-row.is-complete .practice-title {
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .check-mark {
@@ -266,10 +265,16 @@ input:focus-visible {
 }
 
 .practice-row.is-complete .check-mark {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--complete);
   opacity: 1;
   transform: scale(1);
+}
+
+.practice-row.is-complete .inline-stat > span,
+.practice-row.is-complete .inline-stat strong {
+  color: var(--ink);
 }
 
 .practice-row.is-history-open .check-mark {
@@ -360,8 +365,17 @@ input:focus-visible {
 }
 
 .day-square.is-done {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--complete);
+  background: var(--complete);
+  color: var(--ink);
+}
+
+.practice-row.is-complete .day-square.is-done {
+  border-color: var(--ink);
+}
+
+.practice-row.is-complete .manage-controls .icon-button {
+  border-color: var(--ink);
   color: var(--ink);
 }
 

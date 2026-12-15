@@ -159,9 +159,11 @@ function getStreakCounts(practice) {
   return { current, longest };
 }
 
-function getPracticeHistoryStartDate(practice, completedDays = state.completions[practice.id] ?? []) {
+function getPracticeHistoryStartDate(practice, throughDate = viewedDateKey) {
   const createdDate = localDateKey(new Date(practice.createdAt));
-  const firstCompletion = completedDays.filter((day) => day <= viewedDateKey).sort()[0];
+  const firstCompletion = (state.completions[practice.id] ?? [])
+    .filter((day) => day <= throughDate)
+    .sort()[0];
   return firstCompletion && firstCompletion < createdDate ? firstCompletion : createdDate;
 }
 
@@ -169,7 +171,7 @@ function getPracticeStats(practice) {
   const completedDays = new Set(
     (state.completions[practice.id] ?? []).filter((day) => day <= viewedDateKey),
   );
-  const startDate = getPracticeHistoryStartDate(practice, [...completedDays]);
+  const startDate = getPracticeHistoryStartDate(practice);
   const availableDays =
     startDate <= viewedDateKey ? calendarDaysBetween(startDate, viewedDateKey) + 1 : 0;
   const { current, longest } = getStreakCounts(practice);
@@ -188,7 +190,11 @@ function renderHistoryStrip(practice) {
   strip.setAttribute("role", "group");
   strip.setAttribute("aria-label", `${practice.title} daily history`);
 
-  const startDate = getPracticeHistoryStartDate(practice);
+  const minimumStart = new Date(`${viewedDateKey}T12:00:00`);
+  minimumStart.setDate(minimumStart.getDate() - 6);
+  const minimumStartKey = localDateKey(minimumStart);
+  const historyStart = getPracticeHistoryStartDate(practice);
+  const startDate = historyStart < minimumStartKey ? historyStart : minimumStartKey;
   const dayCount =
     startDate <= viewedDateKey ? calendarDaysBetween(startDate, viewedDateKey) + 1 : 0;
 
@@ -384,7 +390,7 @@ function renderList() {
   }
 }
 
-function commitCompletion(practiceId, day = viewedDateKey) {
+function commitCompletion(practiceId, day = viewedDateKey, swipeProgress = null) {
   const entries = new Set(state.completions[practiceId] ?? []);
   const completed = entries.has(day);
   if (completed) entries.delete(day);
@@ -394,8 +400,15 @@ function commitCompletion(practiceId, day = viewedDateKey) {
   renderList();
   const row = elements.list.querySelector(`[data-id="${CSS.escape(practiceId)}"]`);
   if (row) {
-    row.classList.add("just-toggled");
-    window.setTimeout(() => row.classList.remove("just-toggled"), 340);
+    if (swipeProgress !== null) {
+      row.style.setProperty("--swipe-progress", swipeProgress);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => row.style.removeProperty("--swipe-progress"));
+      });
+    } else {
+      row.classList.add("just-toggled");
+      window.setTimeout(() => row.classList.remove("just-toggled"), 340);
+    }
   }
 }
 
@@ -474,9 +487,8 @@ function openStatistics(practiceId) {
 function getRangeData(practice, range) {
   const today = new Date();
   const todayKey = localDateKey(today);
-  const created = new Date(practice.createdAt);
-  const createdKey = localDateKey(created);
-  const allStart = createdKey > todayKey ? todayKey : createdKey;
+  const historyStart = getPracticeHistoryStartDate(practice, todayKey);
+  const allStart = historyStart > todayKey ? todayKey : historyStart;
   const dayCount =
     range === "all"
       ? Math.max(1, calendarDaysBetween(allStart, todayKey) + 1)
@@ -549,7 +561,7 @@ function renderChart(days, range) {
       width: barWidth,
       height: barHeight,
       rx: Math.min(1.5, barWidth / 2),
-      fill: entry.completed ? "#c9ef77" : "#373930",
+      fill: entry.completed ? "#ff5f1f" : "#373930",
     });
     const detail = makeSvgElement("title");
     if (range === "all" && days.length > 120) {
@@ -584,7 +596,7 @@ function renderStatistics() {
   elements.summaryRate.textContent = `${rate}%`;
   elements.statsFootnote.textContent =
     currentRange === "all"
-      ? `Since ${formatShortDate(new Date(practice.createdAt), { month: "long", day: "numeric", year: "numeric" })}. One day at a time.`
+      ? `Since ${formatShortDate(days[0].date, { month: "long", day: "numeric", year: "numeric" })}. One day at a time.`
       : `Across the last ${currentRange} calendar days.`;
   document.querySelectorAll(".range-picker button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.range === currentRange));
@@ -726,14 +738,11 @@ function onPointerDown(event) {
     return;
   }
   if (event.target.closest(".inline-history") && !event.target.closest(".practice-toggle")) return;
-  const title = row.querySelector(".practice-title");
-  const rowBounds = row.getBoundingClientRect();
-  const titleBounds = title.getBoundingClientRect();
   activePointer = {
     kind: "practice",
     element: row,
     id: row.dataset.id,
-    maxRight: Math.max(0, rowBounds.right - titleBounds.right),
+    width: row.getBoundingClientRect().width,
     startX: event.clientX,
     startY: event.clientY,
     deltaX: 0,
@@ -744,7 +753,8 @@ function onPointerDown(event) {
 
 function onPointerMove(event) {
   if (!activePointer) return;
-  const { element, kind, maxRight, startX, startY, startScrollLeft } = activePointer;
+  const { element, kind, startX, startY, startScrollLeft } = activePointer;
+  if (kind === "completed-swipe") return;
   const deltaX = event.clientX - startX;
   const deltaY = event.clientY - startY;
   activePointer.deltaX = deltaX;
@@ -767,19 +777,33 @@ function onPointerMove(event) {
     }
     return;
   }
-  if (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1) {
+  if (
+    (kind === "practice" && activePointer.moved) ||
+    (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1)
+  ) {
     activePointer.moved = true;
     element.classList.add("is-swiping");
-    const target = kind === "date" ? elements.date : element.querySelector(".practice-title");
-    const rightLimit = kind === "date" ? 56 : maxRight;
-    target.style.transform = `translateX(${Math.max(-56, Math.min(rightLimit, deltaX))}px)`;
+    if (kind === "date") {
+      elements.date.style.transform = `translateX(${Math.max(-56, Math.min(56, deltaX))}px)`;
+    } else if (!element.classList.contains("is-complete")) {
+      const progress = Math.max(0, Math.min(1, -deltaX / activePointer.width));
+      element.style.setProperty("--swipe-progress", progress);
+      if (progress >= 0.75) {
+        activePointer.kind = "completed-swipe";
+        commitCompletion(activePointer.id, viewedDateKey, progress);
+      }
+    }
   }
 }
 
 function onPointerUp() {
   if (!activePointer) return;
-  const { kind, element, id, maxRight, deltaX, deltaY, moved, velocityX } = activePointer;
+  const { kind, element, id, deltaX, deltaY, moved, velocityX } = activePointer;
   activePointer = null;
+  if (kind === "completed-swipe") {
+    suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
+    return;
+  }
   if (kind === "history-scroll") {
     element.classList.remove("is-swiping");
     if (moved) {
@@ -797,31 +821,24 @@ function onPointerUp() {
     }
     return;
   }
-  const target = kind === "date" ? elements.date : element.querySelector(".practice-title");
+  if (kind === "practice") {
+    element.classList.remove("is-swiping");
+    element.style.removeProperty("--swipe-progress");
+    if (moved) suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
+    if (moved && deltaX >= 58 && Math.abs(deltaX) >= Math.abs(deltaY) * 1.2) {
+      toggleInlineHistory(id);
+    }
+    return;
+  }
+  const target = elements.date;
   if (!moved || Math.abs(deltaX) < 58 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) {
     element.classList.remove("is-swiping");
     target.style.transform = "";
     return;
   }
-  if (kind === "date") {
-    element.classList.remove("is-swiping");
-    target.style.transform = "";
-    moveViewedDate(deltaX < 0 ? -1 : 1);
-    return;
-  }
-  suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
-  if (deltaX < 0) {
-    element.classList.remove("is-swiping");
-    target.style.transform = "";
-    commitCompletion(id);
-    return;
-  }
-
   element.classList.remove("is-swiping");
-  target.style.transform = `translateX(${maxRight}px)`;
-  window.setTimeout(() => {
-    toggleInlineHistory(id);
-  }, 230);
+  target.style.transform = "";
+  moveViewedDate(deltaX < 0 ? -1 : 1);
 }
 
 elements.shell.addEventListener("click", onActionClick);
@@ -831,11 +848,11 @@ window.addEventListener("pointerup", onPointerUp);
 window.addEventListener("pointercancel", () => {
   if (activePointer) {
     activePointer.element.classList.remove("is-swiping");
-    const target =
-      activePointer.kind === "date"
-        ? elements.date
-        : activePointer.element.querySelector(".practice-title");
-    target.style.removeProperty("transform");
+    if (activePointer.kind === "date") {
+      elements.date.style.removeProperty("transform");
+    } else if (activePointer.kind === "practice") {
+      activePointer.element.style.removeProperty("--swipe-progress");
+    }
   }
   activePointer = null;
 });
