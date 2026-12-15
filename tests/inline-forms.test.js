@@ -243,14 +243,77 @@ try {
     assert(open.querySelectorAll('[data-action="history-day"]').length >= 7, "History squares are missing");
     assert(open.querySelector(".inline-stats"), "History stats are missing");
     assert(localStorage.getItem(key) === before, "History swipe changed saved data");
-    open.scrollLeft = open.scrollWidth;
+    const maxScroll = open.scrollWidth - open.clientWidth;
+    assert(maxScroll > 10, "History is not scrollable in the test viewport");
     open.setPointerCapture = () => {};
+    open.querySelector(".inline-history").dispatchEvent(pointer("pointerdown", 0));
+    win.dispatchEvent(pointer("pointermove", -maxScroll / 3));
+    const scrolled = open.scrollLeft;
+    assert(scrolled > 0 && scrolled < maxScroll, "History did not scroll left");
+    win.dispatchEvent(pointer("pointerup", -maxScroll / 3));
+    open.querySelector(".inline-history").dispatchEvent(pointer("pointerdown", 0));
+    win.dispatchEvent(pointer("pointermove", scrolled / 2));
+    assert(open.scrollLeft < scrolled, "History did not scroll right");
+    win.dispatchEvent(pointer("pointerup", scrolled / 2));
+    open.scrollLeft = open.scrollWidth;
     open.querySelector(".inline-history").dispatchEvent(pointer("pointerdown", 0));
     win.dispatchEvent(pointer("pointermove", -60));
     win.dispatchEvent(pointer("pointerup", -60));
     assert(!app().querySelector(".practice-row").classList.contains("is-history-open"), "Returning to the title did not close history");
     app().querySelector(".practice-row .practice-toggle").click();
     assert(!app().querySelector('[data-form="edit"]'), "History swipe opened the editor");
+  });
+
+  await test("history reveal remains draggable while it settles", async () => {
+    const win = frame.contentWindow;
+    const row = app().querySelector(".practice-row");
+    const bounds = row.getBoundingClientRect();
+    const pointer = (type, x) => new win.PointerEvent(type, {
+      bubbles: true, isPrimary: true, pointerId: 1, clientX: x, clientY: bounds.top + bounds.height / 2,
+    });
+    const beginReveal = () => {
+      row.querySelector(".practice-toggle").dispatchEvent(pointer("pointerdown", 0));
+      win.dispatchEvent(pointer("pointermove", 120));
+      win.dispatchEvent(pointer("pointerup", 120));
+    };
+
+    beginReveal();
+    row.dispatchEvent(pointer("pointerdown", 200));
+    win.dispatchEvent(pointer("pointermove", 130));
+    assert(row.isConnected, "Interrupting the animation replaced the dragged row");
+    assert(Math.abs(parseFloat(row.style.getPropertyValue("--history-reveal-offset")) - 50) < 1, "The second drag was ignored");
+    win.dispatchEvent(pointer("pointerup", 130));
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    assert(!app().querySelector(".practice-row").classList.contains("is-history-open"), "Dragging back did not close the preview");
+
+    const current = app().querySelector(".practice-row");
+    current.querySelector(".practice-toggle").dispatchEvent(pointer("pointerdown", 0));
+    win.dispatchEvent(pointer("pointermove", 120));
+    win.dispatchEvent(pointer("pointerup", 120));
+    current.dispatchEvent(pointer("pointerdown", 200));
+    win.dispatchEvent(pointer("pointermove", 170));
+    win.dispatchEvent(pointer("pointercancel", 170));
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    assert(app().querySelector(".practice-row").classList.contains("is-history-open"), "Cancelled interruption did not resume opening");
+    click('.practice-row [data-action="history"]');
+  });
+
+  await test("a follow-up right swipe continues opening history", async () => {
+    const win = frame.contentWindow;
+    const row = app().querySelector(".practice-row");
+    const bounds = row.getBoundingClientRect();
+    const pointer = (type, x) => new win.PointerEvent(type, {
+      bubbles: true, isPrimary: true, pointerId: 1, clientX: x, clientY: bounds.top + bounds.height / 2,
+    });
+    row.querySelector(".practice-toggle").dispatchEvent(pointer("pointerdown", 0));
+    win.dispatchEvent(pointer("pointermove", 40));
+    win.dispatchEvent(pointer("pointerup", 40));
+    row.dispatchEvent(pointer("pointerdown", 0));
+    win.dispatchEvent(pointer("pointermove", 30));
+    win.dispatchEvent(pointer("pointerup", 30));
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    assert(app().querySelector(".practice-row").classList.contains("is-history-open"), "Rightward follow-up closed history");
+    click('.practice-row [data-action="history"]');
   });
 
   await test("cancelled and failed swipes do not change completion", async () => {

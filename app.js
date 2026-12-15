@@ -346,7 +346,10 @@ function renderList() {
     cancelAnimationFrame(activePointer.scrollFrame);
     suppressedSwipeClick = { practiceId: activePointer.id, expiresAt: Date.now() + 400 };
     activePointer = null;
-  } else if (activePointer?.kind === "practice" && activePointer.reveal) {
+  } else if (
+    (activePointer?.kind === "practice" && activePointer.reveal) ||
+    activePointer?.kind === "history-reveal"
+  ) {
     window.clearTimeout(activePointer.holdTimer);
     suppressedSwipeClick = { practiceId: activePointer.id, expiresAt: Date.now() + 250 };
     activePointer = null;
@@ -726,16 +729,24 @@ function cancelHistoryReveal(reveal) {
 }
 
 function finishHistoryReveal(row) {
-  const frame = historyRevealFrames.get(row);
-  if (frame) cancelAnimationFrame(frame);
+  const reveal = historyRevealFrames.get(row);
+  if (reveal) cancelAnimationFrame(reveal.frame);
   historyRevealFrames.delete(row);
   if (!row.isConnected) return;
   renderList();
 }
 
-function settleHistoryReveal(reveal) {
+function moveHistoryReveal(reveal, distance) {
+  const overshoot = Math.max(0, distance - reveal.width);
+  reveal.offset = Math.min(Math.max(0, distance), reveal.width) + 24 * (1 - Math.exp(-overshoot / 90));
+  reveal.row.style.setProperty("--history-reveal-offset", `${reveal.offset}px`);
+}
+
+function settleHistoryReveal(reveal, open = true) {
   const { row, width } = reveal;
-  expandedHistoryId = row.dataset.id;
+  const target = open ? width : 0;
+  reveal.settleOpen = open;
+  expandedHistoryId = open ? row.dataset.id : null;
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     finishHistoryReveal(row);
     return;
@@ -750,16 +761,18 @@ function settleHistoryReveal(reveal) {
     }
     const elapsed = previousTime === null ? 0 : Math.min((time - previousTime) / 1000, 0.032);
     previousTime = time;
-    velocity += ((width - position) * 160 - velocity * 14) * elapsed;
+    velocity += ((target - position) * 160 - velocity * 14) * elapsed;
     position += velocity * elapsed;
-    row.style.setProperty("--history-reveal-offset", `${Math.max(0, Math.min(width + 24, position))}px`);
-    if (Math.abs(position - width) < 0.2 && Math.abs(velocity) < 2) {
+    reveal.offset = Math.max(0, Math.min(width + 24, position));
+    row.style.setProperty("--history-reveal-offset", `${reveal.offset}px`);
+    if (Math.abs(position - target) < 0.2 && Math.abs(velocity) < 2) {
       finishHistoryReveal(row);
     } else {
-      historyRevealFrames.set(row, requestAnimationFrame(tick));
+      reveal.frame = requestAnimationFrame(tick);
     }
   };
-  historyRevealFrames.set(row, requestAnimationFrame(tick));
+  historyRevealFrames.set(row, reveal);
+  reveal.frame = requestAnimationFrame(tick);
 }
 
 function clearSwipeFill(row) {
@@ -986,8 +999,24 @@ function onPointerDown(event) {
   const row = event.target.closest(".practice-row");
   if (!row) return;
   if (event.target.closest(".manage-controls, .history-toggle, .completion-toggle, .inline-form")) return;
-  if (historyRevealFrames.has(row)) {
-    finishHistoryReveal(row);
+  const reveal = historyRevealFrames.get(row);
+  if (reveal) {
+    cancelAnimationFrame(reveal.frame);
+    historyRevealFrames.delete(row);
+    activePointer = {
+      kind: "history-reveal",
+      element: row,
+      pointerId: event.pointerId,
+      id: row.dataset.id,
+      reveal,
+      resumeOpen: reveal.settleOpen,
+      startOffset: reveal.offset,
+      startX: event.clientX,
+      startY: event.clientY,
+      deltaX: 0,
+      deltaY: 0,
+      moved: false,
+    };
     return;
   }
   clearSwipeFill(row);
@@ -1052,6 +1081,13 @@ function onPointerMove(event) {
   }
   activePointer.deltaX = deltaX;
   activePointer.deltaY = deltaY;
+  if (kind === "history-reveal") {
+    if (activePointer.moved || (Math.abs(deltaX) > 9 && Math.abs(deltaX) > Math.abs(deltaY) * 1.1)) {
+      activePointer.moved = true;
+      moveHistoryReveal(activePointer.reveal, activePointer.startOffset + deltaX);
+    }
+    return;
+  }
   if (kind === "history-scroll") {
     const elapsed = Math.max(1, event.timeStamp - activePointer.lastTime);
     activePointer.velocityX = (event.clientX - activePointer.lastX) / elapsed;
@@ -1075,11 +1111,7 @@ function onPointerMove(event) {
   if (kind === "practice") {
     if (activePointer.reveal || (!activePointer.swipe && deltaX > 9 && deltaX > Math.abs(deltaY) * 1.1)) {
       if (!activePointer.reveal) activePointer.reveal = startHistoryReveal(element);
-      const reveal = activePointer.reveal;
-      const distance = Math.max(0, deltaX);
-      const overshoot = Math.max(0, distance - reveal.width);
-      reveal.offset = Math.min(distance, reveal.width) + 24 * (1 - Math.exp(-overshoot / 90));
-      element.style.setProperty("--history-reveal-offset", `${reveal.offset}px`);
+      moveHistoryReveal(activePointer.reveal, deltaX);
       return;
     }
     if (activePointer.swipe || (deltaX < -9 && -deltaX > Math.abs(deltaY) * 1.1)) {
@@ -1120,8 +1152,14 @@ function onPointerUp(event) {
     if (activePointer.touchIdentifier === undefined) finishReorder(activePointer);
     return;
   }
-  const { kind, element, id, deltaX, deltaY, moved, velocityX, historyPull, swipe, swipeProgress, reveal } = activePointer;
+  const { kind, element, id, deltaX, deltaY, moved, velocityX, historyPull, swipe, swipeProgress, reveal, resumeOpen } = activePointer;
   activePointer = null;
+  if (kind === "history-reveal") {
+    if (moved) suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
+    const open = !moved || deltaX === 0 ? resumeOpen : deltaX > 0 || reveal.offset >= reveal.width / 2;
+    settleHistoryReveal(reveal, open);
+    return;
+  }
   if (kind === "completed-swipe") {
     suppressedSwipeClick = { practiceId: id, expiresAt: Date.now() + 250 };
     return;
@@ -1178,6 +1216,8 @@ window.addEventListener("pointercancel", (event) => {
       elements.date.style.removeProperty("transform");
     } else if (activePointer.kind === "history-scroll") {
       activePointer.element.style.removeProperty("--history-pull");
+    } else if (activePointer.kind === "history-reveal") {
+      settleHistoryReveal(activePointer.reveal, activePointer.resumeOpen);
     } else if (activePointer.kind === "practice" && activePointer.swipe) {
       animateSwipeFill(activePointer.swipe, activePointer.swipeProgress, 0);
     } else if (activePointer.kind === "practice" && activePointer.reveal) {
